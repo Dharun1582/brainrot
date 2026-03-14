@@ -1,7 +1,10 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
+from sqlalchemy.orm import joinedload
 from db.models.leaderboard import Leaderboard
 import uuid
+
+TOP_N = 10
 
 
 class LeaderboardRepository:
@@ -10,25 +13,30 @@ class LeaderboardRepository:
         self.session = session
 
     async def get_by_game(self, game_id: uuid.UUID) -> list[Leaderboard]:
-        """
-        Returns global top 10 for a game, ordered by rank.
-        """
+        """Top 10 for this game, ordered by score descending."""
         result = await self.session.execute(
             select(Leaderboard)
             .where(Leaderboard.gameId == game_id)
-            .order_by(Leaderboard.rank)
+            .order_by(Leaderboard.score.desc())
         )
         return list(result.scalars().all())
 
+    async def get_by_game_with_users(self, game_id: uuid.UUID) -> list[Leaderboard]:
+        """Top 10 for this game with user loaded, ordered by score descending."""
+        result = await self.session.execute(
+            select(Leaderboard)
+            .where(Leaderboard.gameId == game_id)
+            .options(joinedload(Leaderboard.user))
+            .order_by(Leaderboard.score.desc())
+        )
+        return list(result.unique().scalars().all())
+
     async def get_by_user(self, user_id: uuid.UUID) -> list[Leaderboard]:
-        """
-        Returns all leaderboard entries for a user across all games,
-        ordered by game then rank.
-        """
+        """All leaderboard entries for a user, by game then score desc."""
         result = await self.session.execute(
             select(Leaderboard)
             .where(Leaderboard.userId == user_id)
-            .order_by(Leaderboard.gameId, Leaderboard.rank)
+            .order_by(Leaderboard.gameId, Leaderboard.score.desc())
         )
         return list(result.scalars().all())
 
@@ -40,50 +48,44 @@ class LeaderboardRepository:
         tag: str,
     ) -> Leaderboard | None:
         """
-        Submits a score to the global leaderboard.
-        - If fewer than 10 entries exist, always insert.
-        - If 10 entries exist, only insert if score beats the 10th place.
-        - Removes the displaced 10th place entry if needed.
-        - Re-ranks all entries after insert.
-        - Returns the new entry or None if score did not qualify.
+        If score is in top 10 for this game: insert and drop any excess (keep top 10 by score).
+        Otherwise return None. No rank column; order by score when reading.
         """
-        entries = await self.get_by_game(game_id)
+        result = await self.session.execute(
+            select(Leaderboard)
+            .where(Leaderboard.gameId == game_id)
+            .order_by(Leaderboard.score.desc())
+            .with_for_update()
+        )
+        entries = list(result.scalars().all())
 
-        # Does not qualify
-        if len(entries) >= 10 and score <= entries[-1].score:
+        if len(entries) >= TOP_N and score <= entries[-1].score:
             return None
 
         try:
-            # Remove lowest entry if already at 10
-            if len(entries) >= 10:
-                await self.session.execute(
-                    delete(Leaderboard).where(
-                        Leaderboard.gameId == game_id,
-                        Leaderboard.rank == 10,
-                    )
-                )
-
-            # Insert new entry at rank 0, re-rank below
             new_entry = Leaderboard(
                 gameId=game_id,
                 userId=user_id,
                 score=score,
                 tag=tag,
-                rank=0,
             )
             self.session.add(new_entry)
             await self.session.flush()
 
-            # Reload all entries including new one and re-rank
+            # Keep only top TOP_N by score
             result = await self.session.execute(
-                select(Leaderboard)
+                select(Leaderboard.id)
                 .where(Leaderboard.gameId == game_id)
                 .order_by(Leaderboard.score.desc())
+                .limit(TOP_N)
             )
-            all_entries = list(result.scalars().all())
-
-            for i, entry in enumerate(all_entries):
-                entry.rank = i + 1
+            keep_ids = [r[0] for r in result.all()]
+            await self.session.execute(
+                delete(Leaderboard).where(
+                    Leaderboard.gameId == game_id,
+                    ~Leaderboard.id.in_(keep_ids),
+                )
+            )
 
             await self.session.commit()
             await self.session.refresh(new_entry)
@@ -93,44 +95,18 @@ class LeaderboardRepository:
             await self.session.rollback()
             raise RuntimeError(f"Failed to submit leaderboard score: {e}") from e
 
-    async def delete_entry(
-        self, game_id: uuid.UUID, rank: int
-    ) -> None:
-        """
-        Deletes a specific leaderboard entry by game and rank.
-        Raises if entry not found.
-        Re-ranks remaining entries after deletion.
-        """
+    async def delete_entry(self, game_id: uuid.UUID, rank: int) -> None:
+        """Delete the entry at 1-based position (1 = best score). No re-rank."""
         result = await self.session.execute(
-            select(Leaderboard).where(
-                Leaderboard.gameId == game_id,
-                Leaderboard.rank == rank,
-            )
+            select(Leaderboard)
+            .where(Leaderboard.gameId == game_id)
+            .order_by(Leaderboard.score.desc())
         )
-        entry = result.scalar_one_or_none()
-
-        if entry is None:
+        entries = list(result.scalars().all())
+        if rank < 1 or rank > len(entries):
             raise LookupError(
                 f"Leaderboard entry rank {rank} not found for game {game_id}"
             )
-
-        try:
-            await self.session.delete(entry)
-            await self.session.flush()
-
-            # Re-rank remaining entries
-            result = await self.session.execute(
-                select(Leaderboard)
-                .where(Leaderboard.gameId == game_id)
-                .order_by(Leaderboard.score.desc())
-            )
-            remaining = list(result.scalars().all())
-
-            for i, e in enumerate(remaining):
-                e.rank = i + 1
-
-            await self.session.commit()
-
-        except Exception as e:
-            await self.session.rollback()
-            raise RuntimeError(f"Failed to delete leaderboard entry: {e}") from e
+        entry = entries[rank - 1]
+        await self.session.delete(entry)
+        await self.session.commit()

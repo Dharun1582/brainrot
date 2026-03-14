@@ -1,95 +1,60 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import PageCard from '../components/PageCard'
 import { fetchSomethingToPonder } from '../api/index.js'
 import { useAuth } from '../context/AuthContext'
 
-const pages = [
-  {
-    title: 'Draw Perfect Circle',
-    description: 'Draw a circle as perfectly as you can and get brutally judged.',
-    route: '/draw-perfect-circle',
-    rotatedText: 'ROUND!',
-    color: '#FFD93D',
-    tag: 'hand-eye',
-  },
-  {
-    title: 'Say No',
-    description: 'Say no without saying no.',
-    route: '/say-no',
-    rotatedText: '...',
-    color: '#cf2d0c',
-    tag: 'social',
-  },
-  {
-    title: 'Reaction Time',
-    description: 'How fast are you really? Click when you see green.',
-    route: '/reaction-time',
-    rotatedText: 'GO!',
-    color: '#f60000',
-    tag: 'reflex',
-  },
-  {
-    title: 'Do Not',
-    description: "Do not click the button. Just... don't.",
-    route: '/do-not',
-    rotatedText: "DON'T!",
-    color: '#FF6B6B',
-    tag: 'patience',
-  },
-  {
-    title: 'Biggest Joke',
-    description: 'Researchers have studied it for years. The answer will shock you.',
-    route: '/biggest-joke',
-    rotatedText: 'LOL',
-    color: '#a259f7',
-    tag: 'ragebait',
-  },
-  {
-    title: 'Pixel Breaker',
-    description: 'Click to destroy. Watch the chaos unfold.',
-    route: '/pixel-breaker',
-    rotatedText: 'CHAOS!',
-    color: '#ffffff',
-    tag: 'destruction',
-  },
-  {
-    title: 'Dino Run',
-    description: 'Jump. Survive. Become the dino.',
-    route: '/dino-run',
-    rotatedText: 'JUMP!',
-    color: '#6BCB77',
-    tag: 'runner',
-  },
-  {
-    title: 'Fill the Glass',
-    description: "Hold to pour. Stop at the line. Don't spill.",
-    route: '/fill-the-glass',
-    rotatedText: 'POUR!',
-    color: '#74C0FC',
-    tag: 'precision',
-  },
-  {
-    title: 'Zig Zag',
-    description: 'Zig, Zag, or Hit the Bag. How long can you stay on track?',
-    route: '/zig-zag',
-    rotatedText: 'ZIG!',
-    color: '#4ECDC4',
-    tag: 'reflex',
-  },
-]
+/** Turn game name (kebab-case) into title (Title Case). */
+function nameToTitle(name) {
+  return (name || '')
+    .split('-')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ')
+}
 
 export default function Dashboard() {
   const { user, logout, authFetch } = useAuth()
+  const [games, setGames] = useState([])
+  const [gamesLoading, setGamesLoading] = useState(true)
   const [thought, setThought] = useState(null)
   const [thoughtLoading, setThoughtLoading] = useState(true)
   const [visible, setVisible] = useState(true)
   const [showDropdown, setShowDropdown] = useState(false)
+  const [showMobileMenu, setShowMobileMenu] = useState(false)
   const [showUsernameEdit, setShowUsernameEdit] = useState(false)
   const [editName, setEditName] = useState('')
   const [editError, setEditError] = useState('')
   const [editBusy, setEditBusy] = useState(false)
 
   const username = user?.userName || ''
+
+  useEffect(() => {
+    let cancelled = false
+    authFetch('/games/')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load games'))))
+      .then((data) => {
+        if (!cancelled && data.games) {
+          setGames(
+            data.games.map((g) => ({
+              title: nameToTitle(g.name),
+              description: g.description || '',
+              route: `/${g.name}`,
+              rotatedText: g.rotatedText || 'PLAY',
+              color: g.color || '#ccc',
+              tag: g.tag || 'game',
+            }))
+          )
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGames([])
+      })
+      .finally(() => {
+        if (!cancelled) setGamesLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [authFetch])
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -103,12 +68,12 @@ export default function Dashboard() {
 
   const handleEditUsername = async (e) => {
     e.preventDefault()
-    const name = editName.trim()
+    const name = editName.trim().toLowerCase()
     if (!name || name.length < 3 || name.length > 20) {
       setEditError('Username must be 3-20 characters'); return
     }
-    if (!/^[a-zA-Z0-9_]+$/.test(name)) {
-      setEditError('Only letters, numbers, and underscores'); return
+    if (!/^[a-z0-9_]+$/.test(name)) {
+      setEditError('Only lowercase letters, numbers, and underscores'); return
     }
     setEditBusy(true); setEditError('')
     try {
@@ -121,6 +86,7 @@ export default function Dashboard() {
         throw new Error(d.detail || 'Failed to update')
       }
       user.userName = name
+      setEditName(name)
       setShowUsernameEdit(false)
     } catch (err) {
       setEditError(err.message)
@@ -172,6 +138,8 @@ export default function Dashboard() {
           background-image: radial-gradient(#ccc 1px, transparent 1px);
           background-size: 24px 24px;
           min-height: 100vh;
+          overflow-x: hidden;
+          max-width: 100vw;
         }
 
         .card-grid {
@@ -219,6 +187,7 @@ export default function Dashboard() {
           justify-content: space-between;
           gap: 24px;
           flex-wrap: wrap;
+          min-width: 0;
         }
 
         @keyframes shimmer {
@@ -226,10 +195,31 @@ export default function Dashboard() {
           100% { background-position: -200% 0; }
         }
 
+        .header-nav-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex-wrap: wrap;
+        }
+        .nav-link-btn {
+          font-family: 'Archivo Black', sans-serif;
+          font-size: 0.75rem;
+          padding: 8px 16px;
+          border: 2px solid #111;
+          border-radius: 999px;
+          background: #fff;
+          color: #111;
+          text-decoration: none;
+          box-shadow: 3px 3px 0 #111;
+          transition: transform 0.15s, box-shadow 0.15s;
+          white-space: nowrap;
+        }
+        .nav-link-btn:hover {
+          transform: translateY(-2px);
+          box-shadow: 5px 5px 0 #111;
+        }
         .user-menu {
-          position: absolute;
-          top: 24px;
-          right: 24px;
+          position: relative;
           z-index: 100;
         }
         .user-menu-btn {
@@ -291,32 +281,110 @@ export default function Dashboard() {
           margin: 0;
         }
         @media (max-width: 768px) {
-          .user-menu {
-            top: 16px;
-            right: 16px;
+          .header-nav-row { display: none; }
+          .hamburger-btn {
+            display: flex;
+            width: 44px;
+            height: 44px;
+            align-items: center;
+            justify-content: center;
+            border: 3px solid #111;
+            border-radius: 12px;
+            background: #fff;
+            cursor: pointer;
+            box-shadow: 3px 3px 0 #111;
+            flex-direction: column;
+            gap: 5px;
+            padding: 10px;
           }
-          .user-menu-btn {
-            font-size: 0.7rem;
-            padding: 6px 12px;
+          .hamburger-btn span {
+            display: block;
+            width: 20px;
+            height: 3px;
+            background: #111;
+            border-radius: 2px;
+            transition: transform 0.2s, opacity 0.2s;
           }
+          .hamburger-btn.open span:nth-child(1) { transform: translateY(8px) rotate(45deg); }
+          .hamburger-btn.open span:nth-child(2) { opacity: 0; }
+          .hamburger-btn.open span:nth-child(3) { transform: translateY(-8px) rotate(-45deg); }
+          .mobile-menu-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.4);
+            z-index: 200;
+            animation: fadeIn 0.2s ease;
+          }
+          .mobile-menu-panel {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: min(280px, 85vw);
+            max-height: 100dvh;
+            height: 100%;
+            background: #f5f0e8;
+            border-left: 3px solid #111;
+            box-shadow: -6px 0 0 #111;
+            z-index: 201;
+            padding: 24px 20px;
+            padding-top: max(24px, env(safe-area-inset-top));
+            padding-bottom: max(24px, env(safe-area-inset-bottom));
+            padding-right: max(20px, env(safe-area-inset-right));
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            animation: slideInRight 0.25s ease;
+            -webkit-overflow-scrolling: touch;
+          }
+          @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+          @keyframes slideInRight { from { transform: translateX(100%); } to { transform: translateX(0); } }
+          .mobile-menu-item {
+            font-family: 'DM Sans', sans-serif;
+            font-size: 1rem;
+            padding: 14px 16px;
+            border-radius: 12px;
+            border: none;
+            background: #fff;
+            color: #111;
+            text-align: left;
+            cursor: pointer;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border: 2px solid #111;
+            box-shadow: 3px 3px 0 #111;
+            transition: transform 0.1s, box-shadow 0.1s;
+          }
+          .mobile-menu-item:hover, .mobile-menu-item:active {
+            transform: translateY(-1px);
+            box-shadow: 4px 4px 0 #111;
+          }
+        }
+        .hamburger-btn { display: none; }
+        @media (max-width: 768px) {
+          .hamburger-btn { display: flex !important; }
         }
       `}</style>
 
-      {showUsernameEdit && (
+      {showUsernameEdit && createPortal(
         <div className="username-modal-overlay" onClick={() => setShowUsernameEdit(false)}>
           <div className="username-modal" onClick={e => e.stopPropagation()}>
             <h2 style={{ fontFamily: "'Archivo Black', sans-serif", fontSize: '1.4rem', marginBottom: '16px', textAlign: 'center' }}>Edit Username</h2>
             <form onSubmit={handleEditUsername}>
-              <input className="username-modal-input" value={editName} onChange={e => { setEditName(e.target.value); setEditError('') }} maxLength={20} autoFocus />
+              <input className="username-modal-input" value={editName} onChange={e => { setEditName(e.target.value.toLowerCase()); setEditError('') }} maxLength={20} autoFocus />
               <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.85rem', color: '#FF6B6B', textAlign: 'center', minHeight: '20px', margin: '8px 0' }}>{editError}</div>
-              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.75rem', color: '#888', textAlign: 'center', marginBottom: '12px' }}>3-20 characters • Letters, numbers, underscores only</p>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.75rem', color: '#888', textAlign: 'center', marginBottom: '12px' }}>3-20 characters • Lowercase letters, numbers, underscores only</p>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button type="button" className="username-modal-btn secondary" style={{ flex: 1 }} onClick={() => setShowUsernameEdit(false)}>Cancel</button>
                 <button type="submit" className="username-modal-btn" style={{ flex: 1 }} disabled={editBusy}>{editBusy ? '...' : 'Save'}</button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <style>{`
@@ -331,111 +399,105 @@ export default function Dashboard() {
         .username-modal-btn.secondary { background: #fff; }
       `}</style>
 
-      <div className="user-menu">
-        <button 
-          className="user-menu-btn" 
-          onClick={() => setShowDropdown(!showDropdown)}
-        >
-          <span>{username ? `@${username}` : 'Set Name'}</span>
-          <span style={{ fontSize: '0.7rem' }}>▼</span>
-        </button>
-        
-        {showDropdown && (
-          <div className="user-menu-dropdown">
-            <button 
-              className="dropdown-item" 
-              onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowDropdown(false) }}
-            >
-              <span>✏️</span>
-              <span>Edit Username</span>
-            </button>
-            <div className="dropdown-divider"></div>
-            <button 
-              className="dropdown-item" 
-              onClick={() => { logout(); setShowDropdown(false) }}
-            >
-              <span>🚪</span>
-              <span>Logout</span>
-            </button>
+      {/* Header: same structure as Leaderboards — badge + title + description left; nav + profile right; something to ponder below right */}
+      <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflowX: 'hidden' }}>
+        <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0 }}>
+          <div className="hero-row" style={{ alignItems: 'flex-start' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '10px' }}>
+                <span style={{ background: '#FF6B6B', color: '#fff', fontFamily: '"Archivo Black", sans-serif', fontSize: '0.7rem', letterSpacing: '2.5px', padding: '4px 12px', borderRadius: '999px', border: '2px solid #111', textTransform: 'uppercase' }}>
+                  time wasters
+                </span>
+                <button
+                  type="button"
+                  className={`hamburger-btn ${showMobileMenu ? 'open' : ''}`}
+                  onClick={() => setShowMobileMenu((s) => !s)}
+                  aria-label="Menu"
+                  aria-expanded={showMobileMenu}
+                >
+                  <span />
+                  <span />
+                  <span />
+                </button>
+              </div>
+              <h1 style={{ fontFamily: '"Archivo Black", sans-serif', fontSize: 'clamp(2.8rem, 7vw, 5rem)', color: '#111', lineHeight: 1, letterSpacing: '-2px', marginBottom: '8px' }}>
+                Brainrot 🥀
+              </h1>
+              <p style={{ fontFamily: '"DM Sans", sans-serif', fontSize: '1rem', color: '#555', margin: 0 }}>
+                Pick something pointless to do.
+              </p>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', alignItems: 'flex-end', maxWidth: '320px' }}>
+              <div className="header-nav-row">
+                  <Link to="/leaderboards" className="nav-link-btn">🏆 Leaderboards</Link>
+                  <div className="user-menu">
+                    <button className="user-menu-btn" onClick={() => setShowDropdown(!showDropdown)}>
+                      <span>{username ? `@${username}` : 'Set Name'}</span>
+                      <span style={{ fontSize: '0.7rem' }}>▼</span>
+                    </button>
+                    {showDropdown && (
+                      <div className="user-menu-dropdown">
+                        <button className="dropdown-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowDropdown(false); }}>
+                          <span>✏️</span>
+                          <span>Edit Username</span>
+                        </button>
+                        <div className="dropdown-divider" />
+                        <button className="dropdown-item" onClick={() => { logout(); setShowDropdown(false); }}>
+                          <span>🚪</span>
+                          <span>Logout</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              {showMobileMenu && (
+                <>
+                  <div className="mobile-menu-overlay" onClick={() => setShowMobileMenu(false)} aria-hidden />
+                  <div className="mobile-menu-panel">
+                    <Link to="/leaderboards" className="mobile-menu-item" onClick={() => setShowMobileMenu(false)}>🏆 Leaderboards</Link>
+                    <button type="button" className="mobile-menu-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowMobileMenu(false); }}>✏️ Edit Username</button>
+                    <button type="button" className="mobile-menu-item" onClick={() => { logout(); setShowMobileMenu(false); }}>🚪 Logout</button>
+                  </div>
+                </>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+                <span className="thought-label">✦ something to ponder</span>
+                {thoughtLoading ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div className="thought-skeleton" style={{ width: '100%' }} />
+                    <div className="thought-skeleton" style={{ width: '75%' }} />
+                  </div>
+                ) : thought ? (
+                  <p className="thought-text" style={{ opacity: visible ? 1 : 0, transform: visible ? 'translateY(0)' : 'translateY(6px)' }}>
+                    "{thought}"
+                  </p>
+                ) : null}
+              </div>
+            </div>
           </div>
-        )}
+        </div>
       </div>
 
-      <div style={{
-        maxWidth: '1100px',
-        margin: '0 auto',
-        padding: 'clamp(24px, 5vw, 60px) clamp(16px, 4vw, 32px)',
-      }}>
-
-        {/* Badge */}
-        <div style={{ marginBottom: '14px' }}>
-          <span style={{
-            background: '#FF6B6B',
-            color: '#fff',
-            fontFamily: '"Archivo Black", sans-serif',
-            fontSize: '0.7rem',
-            letterSpacing: '2.5px',
-            padding: '4px 12px',
-            borderRadius: '999px',
-            border: '2px solid #111',
-            textTransform: 'uppercase',
-          }}>
-            time wasters
-          </span>
-        </div>
-
-        {/* Hero row — heading left, thought right */}
-        <div className="hero-row">
-
-          {/* Left — title + subtitle */}
-          <div>
-            <h1 style={{
-              fontFamily: '"Archivo Black", sans-serif',
-              fontSize: 'clamp(2.8rem, 7vw, 5rem)',
-              color: '#111',
-              lineHeight: 1,
-              letterSpacing: '-2px',
-              marginBottom: '8px',
-            }}>
-              Brainrot 🥀
-            </h1>
-            <p style={{
-              fontFamily: '"DM Sans", sans-serif',
-              fontSize: '1rem',
-              color: '#555',
-            }}>
-              Pick something pointless to do.
-            </p>
-          </div>
-
-          {/* Right — something to ponder */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxWidth: '320px' }}>
-            <span className="thought-label">✦ something to ponder</span>
-            {thoughtLoading ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div className="thought-skeleton" style={{ width: '100%' }} />
-                <div className="thought-skeleton" style={{ width: '75%' }} />
-              </div>
-            ) : thought ? (
-              <p
-                className="thought-text"
-                style={{
-                  opacity: visible ? 1 : 0,
-                  transform: visible ? 'translateY(0)' : 'translateY(6px)',
-                }}
-              >
-                "{thought}"
-              </p>
-            ) : null}
-          </div>
-
-        </div>
-
+      <div style={{ maxWidth: '1100px', width: '100%', margin: '0 auto', padding: 'clamp(24px, 5vw, 60px) clamp(16px, 4vw, 32px)', overflowX: 'hidden', minWidth: 0 }}>
         {/* Card grid */}
         <div className="card-grid" style={{ marginTop: '40px' }}>
-          {pages.map((page) => (
-            <PageCard key={page.route} {...page} />
-          ))}
+          {gamesLoading ? (
+            [...Array(6)].map((_, i) => (
+              <div
+                key={i}
+                style={{
+                  background: '#fff',
+                  border: '3px solid #ddd',
+                  borderRadius: '14px',
+                  height: '200px',
+                }}
+              />
+            ))
+          ) : (
+            games.map((page) => (
+              <PageCard key={page.route} {...page} />
+            ))
+          )}
         </div>
 
       </div>

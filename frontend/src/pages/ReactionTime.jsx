@@ -1,48 +1,31 @@
 import { useState, useRef, useEffect } from 'react'
-import Leaderboard from '../components/Leaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
+import { shareWithLink } from '../lib/shareScore'
 
 const ROUNDS = 3
 const MIN_DELAY = 1000
 const MAX_DELAY = 5000
 const EARLY_PENALTY = 999
 
-const verdicts = {
-    godlike: { label: 'GODLIKE', msg: 'Are you even human?', color: '#FFD93D' },
-    great: { label: 'LIGHTNING', msg: 'Extremely fast. Show off.', color: '#6BCB77' },
-    decent: { label: 'NOT BAD', msg: 'Average human. Acceptable.', color: '#4ECDC4' },
-    slow: { label: 'SLUGGISH', msg: 'Were you asleep?', color: '#FF9F43' },
-    terrible: { label: 'ARE YOU OK?', msg: 'A sloth would beat you.', color: '#FF6B6B' },
-}
-
-function getVerdict(ms) {
-    if (ms < 250) return verdicts.godlike
-    if (ms < 300) return verdicts.great
-    if (ms < 350) return verdicts.decent
-    if (ms < 500) return verdicts.slow
-    return verdicts.terrible
-}
-
 export default function ReactionTime() {
+    const { user, authFetch } = useAuth()
+    const { submitScore } = useScoreSync({ user, authFetch })
     const [phase, setPhase] = useState('idle')
     const [round, setRound] = useState(0)
     const [times, setTimes] = useState([])
     const [currentTime, setCurrentTime] = useState(null)
     const [earlyClick, setEarlyClick] = useState(false)
     const [shareMsg, setShareMsg] = useState('')
-    const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('reactiontime_leaderboard', 10, true)
-    const [nameInput, setNameInput] = useState('')
+    const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('reaction-time', { user, authFetch })
     const timerRef = useRef(null)
     const startRef = useRef(null)
-
-    useEffect(() => {
-        const stored = localStorage.getItem('brainrotter_username')
-        if (stored) {
-            setNameInput(stored)
-        }
-    }, [])
+    const [resolvedVerdict, setResolvedVerdict] = useState(null)
 
     function startRound() {
         setPhase('waiting')
@@ -85,16 +68,23 @@ export default function ReactionTime() {
 
     function finalizeDone(finalTimes) {
         const avg = Math.round(finalTimes.reduce((a, b) => a + b, 0) / finalTimes.length)
-        const verdict = getVerdict(avg)
-        const finalName = nameInput.trim() === '' ? 'anonymous_user' : nameInput.trim()
-        const displayScore = avg >= EARLY_PENALTY ? '>999' : avg
-        addEntry({ name: finalName, score: displayScore, tag: verdict.label, tagColor: verdict.color })
+        const displayScore = avg > 9999 ? '>9999' : avg >= EARLY_PENALTY ? '>999' : avg
         setPhase('done')
+        fetchTagForScore('reaction-time', avg)
+            .then(({ tag, color, msg }) => {
+                setResolvedVerdict({ label: tag, color, msg: msg ?? null })
+                submitScore('reaction-time', avg, tag).then(() => refreshPb())
+            })
+            .catch(() => {
+                setResolvedVerdict({ label: '—', color: '#888', msg: null })
+                submitScore('reaction-time', avg, '—').then(() => refreshPb())
+            })
     }
 
     function handleReset() {
         clearTimeout(timerRef.current)
         setPhase('idle')
+        setResolvedVerdict(null)
         setRound(0)
         setTimes([])
         setCurrentTime(null)
@@ -102,101 +92,24 @@ export default function ReactionTime() {
         setShareMsg('')
     }
 
-async function handleShare() {
-  try {
-    const padding = 32
-    const width = 400
-    const rowHeight = 44
-    const headerHeight = 60
-    const breakdownHeight = ROUNDS * rowHeight
-    const footerHeight = 60
-    const totalHeight = headerHeight + breakdownHeight + footerHeight + padding * 2
-
-    const offscreen = document.createElement('canvas')
-    offscreen.width = width
-    offscreen.height = totalHeight
-    const ctx = offscreen.getContext('2d')
-
-    // Background
-    ctx.fillStyle = '#f5f0e8'
-    ctx.fillRect(0, 0, width, totalHeight)
-
-    // Header bar
-    ctx.fillStyle = '#111'
-    ctx.fillRect(0, 0, width, headerHeight)
-
-    // Title
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 20px Arial'
-    ctx.textAlign = 'left'
-    ctx.fillText('Reaction Time', padding, 28)
-
-    // Avg score
-    const avgDisplay = avg >= EARLY_PENALTY ? '>999ms' : `${avg}ms`
-    ctx.fillStyle = verdict?.color || '#FFD93D'
-    ctx.font = 'bold 20px Arial'
-    ctx.textAlign = 'right'
-    ctx.fillText(avgDisplay, width - padding, 28)
-
-    // Verdict msg
-    ctx.fillStyle = '#fff'
-    ctx.font = '13px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText(verdict?.msg?.toUpperCase() || '', width / 2, 50)
-
-    // Round rows
-    times.forEach((t, i) => {
-      const rowY = headerHeight + padding / 2 + i * rowHeight
-      const isEarly = t === EARLY_PENALTY
-
-      // Row background
-      ctx.fillStyle = isEarly ? '#FF6B6B22' : '#fff'
-      ctx.fillRect(padding / 2, rowY, width - padding, rowHeight - 4)
-
-      // Row border
-      ctx.strokeStyle = '#ddd'
-      ctx.lineWidth = 1.5
-      ctx.strokeRect(padding / 2, rowY, width - padding, rowHeight - 4)
-
-      // Round label
-      ctx.fillStyle = '#111'
-      ctx.font = 'bold 14px Arial'
-      ctx.textAlign = 'left'
-      ctx.fillText(`Round ${i + 1}`, padding, rowY + 24)
-
-      // Score
-      ctx.fillStyle = isEarly ? '#FF6B6B' : '#111'
-      ctx.font = 'bold 14px Arial'
-      ctx.textAlign = 'right'
-      ctx.fillText(isEarly ? '>999ms' : `${t}ms`, width - padding, rowY + 24)
-    })
-
-    // Footer
-    ctx.fillStyle = '#aaa'
-    ctx.font = '12px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText('brainrot — pick something pointless to do', width / 2, totalHeight - padding / 2)
-
-    // Copy to clipboard
-    await new Promise((resolve, reject) => {
-      offscreen.toBlob(async blob => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-          resolve()
-        } catch (e) { reject(e) }
-      })
-    })
-
-    setShareMsg('Score image copied!')
-  } catch {
-    setShareMsg('Copy failed — try a different browser.')
-  }
-}
+    async function handleShare() {
+      const avg = times.length > 0 ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null
+      const avgDisplay = avg == null ? '—' : avg > 9999 ? '>9999ms' : avg >= EARLY_PENALTY ? '>999ms' : `${avg}ms`
+      const username = (user?.userName || '').trim() || 'anonymous'
+      const tag = resolvedVerdict?.label ?? '—'
+      try {
+        const text = `Reaction Time | @${username} | Score: ${avgDisplay} | Tag: ${tag}`
+        const result = await shareWithLink({ title: 'Reaction Time', text })
+        if (result.message) setShareMsg(result.message)
+      } catch {
+        setShareMsg('Share failed — try a different browser.')
+      }
+    }
 
     const avg = times.length > 0
         ? Math.round(times.reduce((a, b) => a + b, 0) / times.length)
         : null
-    const verdict = avg !== null ? getVerdict(avg) : null
+    const verdict = resolvedVerdict
 
     const buttonStyles = {
         idle: { bg: '#e0dbd0', label: 'Start', sublabel: 'Click to begin', cursor: 'pointer' },
@@ -298,28 +211,13 @@ async function handleShare() {
         .btn-yellow { background: #FFD93D; color: #111; }
         .btn-dark   { background: #111;    color: #fff; }
         .btn-white  { background: #fff;    color: #111; }
-        .name-input {
-          font-family: 'DM Sans', sans-serif;
-          font-size: 0.85rem;
-          padding: 7px 14px;
-          border: 3px solid #111;
-          border-radius: 999px;
-          background: #f5f0e8;
-          box-shadow: 3px 3px 0 #111;
-          outline: none;
-          width: 100%;
-          text-align: center;
-          color: #111;
-          box-sizing: border-box;
-        }
-        .name-input:focus { box-shadow: 5px 5px 0 #111; }
         .score-number {
         font-family: 'Archivo Black', sans-serif;
         font-size: clamp(2rem, 4vw, 3rem);
         color: #111;
         line-height: 1;
         text-align: center;
-        word-break: break-all;
+        white-space: nowrap;
         }
         .score-message {
           font-family: 'Archivo Black', sans-serif;
@@ -353,23 +251,6 @@ async function handleShare() {
 
                     {/* ── Column 1: Play ── */}
                     <div className="col-play">
-
-                        {/* Name input */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
-                            <label style={{ fontFamily: '"DM Sans", sans-serif', fontSize: '0.8rem', color: '#555', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                Your name
-                            </label>
-                            <input
-                                className="name-input"
-                                type="text"
-                                value={nameInput}
-                                onChange={e => setNameInput(e.target.value)}
-                                onBlur={() => { if (nameInput.trim() === '') setNameInput('anonymous_user') }}
-                                maxLength={20}
-                                placeholder="anonymous_user"
-                            />
-                        </div>
-
                         {/* Round pips */}
                         <div style={{ display: 'flex', gap: '10px' }}>
                             {Array.from({ length: ROUNDS }).map((_, i) => (
@@ -415,7 +296,7 @@ async function handleShare() {
                         <div className="col-score">
                             <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                 <div className="score-number">
-                                    {avg >= EARLY_PENALTY ? '>999ms' : `${avg}ms`}
+                                    {avg > 9999 ? '>9999ms' : avg >= EARLY_PENALTY ? '>999ms' : `${avg}ms`}
                                 </div>
                                 <div className="score-message">{verdict?.msg}</div>
 
@@ -431,8 +312,9 @@ async function handleShare() {
                                             padding: '6px 14px',
                                             color: '#111',
                                             textAlign: 'center',
+                                            whiteSpace: 'nowrap',
                                         }}>
-                                            Round {i + 1}: {t === EARLY_PENALTY ? 'EARLY (+999ms)' : `${t}ms`}
+                                            Round {i + 1}: {t === EARLY_PENALTY ? 'EARLY (+999ms)' : t > 9999 ? '>9999ms' : `${t}ms`}
                                         </div>
                                     ))}
                                 </div>
@@ -444,12 +326,10 @@ async function handleShare() {
                         </div>
                     )}
 
-                    {/* ── Column 3: Leaderboard ── */}
-                    {leaderboard.length > 0 && (
-                        <div className="col-lb">
-                            <Leaderboard entries={leaderboard} scoreUnit="ms" onClear={clearLeaderboard} />
-                        </div>
-                    )}
+                    {/* ── Column 3: Personal best ── */}
+                    <div className="col-lb">
+                        <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'ms'} loading={pbLoading} />
+                    </div>
 
                 </div>
 

@@ -6,12 +6,23 @@
   padding: 0;
 }
 
+html {
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
 body {
   background-color: #f5f0e8;
   background-image: radial-gradient(#ccc 1px, transparent 1px);
   background-size: 24px 24px;
   min-height: 100vh;
   overflow-x: hidden;
+  max-width: 100vw;
+}
+
+#root {
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 .page-layout {

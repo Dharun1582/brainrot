@@ -1,8 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import Leaderboard from '../components/Leaderboard'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
 
 const FAIL_MSGS = [
   "A sloth has better reflexes.",
@@ -30,15 +33,15 @@ function playClickSound(audioCtx) {
 }
 
 export default function ZigZag() {
+  const { user, authFetch } = useAuth()
+  const { submitScore } = useScoreSync({ user, authFetch })
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('zig-zag', { user, authFetch })
   const [score, setScore] = useState(0)
-  const [gameState, setGameState] = useState('idle') 
+  const [gameState, setGameState] = useState('idle')
   const [countdown, setCountdown] = useState(null)
   const [failMsg, setFailMsg] = useState('')
-  const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('zigzag_leaderboard', 10)
-  const [nameInput, setNameInput] = useState('')
   const [restartCooldown, setRestartCooldown] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
-  
   const canvasRef = useRef(null)
   const animRef = useRef(null)
   const gameStateRef = useRef('idle')
@@ -47,9 +50,6 @@ export default function ZigZag() {
   const audioCtxRef = useRef(null)
 
   useEffect(() => {
-    const stored = localStorage.getItem('brainrotter_username')
-    if (stored) setNameInput(stored)
-    
     const checkMobile = () => setIsMobile(window.innerWidth < 600)
     checkMobile()
     window.addEventListener('resize', checkMobile)
@@ -79,15 +79,11 @@ export default function ZigZag() {
   }, [gameState])
 
   const saveScore = useCallback(() => {
-    const name = nameInput.trim() || 'anonymous_user'
-    let tag, tagColor
-    if (score >= 100) { tag = 'LEGEND'; tagColor = '#FFD93D' } 
-    else if (score >= 50) { tag = 'PRO'; tagColor = '#6BCB77' } 
-    else if (score >= 25) { tag = 'DECENT'; tagColor = '#4ECDC4' } 
-    else if (score >= 10) { tag = 'BEGINNER'; tagColor = '#FF9F43' } 
-    else { tag = 'NEWBIE'; tagColor = '#FF6B6B' }
-    addEntry({ name, score, tag, tagColor, timestamp: Date.now() })
-  }, [score, nameInput, addEntry])
+    const name = (user?.userName || '').trim() === '' ? 'anonymous_user' : user.userName.trim()
+    fetchTagForScore('zig-zag', score)
+      .then(({ tag }) => submitScore('zig-zag', score, tag).then(() => refreshPb()))
+      .catch(() => submitScore('zig-zag', score, '—').then(() => refreshPb()))
+  }, [score, user, submitScore, refreshPb])
 
   const generateNextSegment = (lastSeg, canvasWidth) => {
     const g = gameRef.current
@@ -308,7 +304,6 @@ export default function ZigZag() {
       <div className="game-layout">
         <div className="col-play">
           <div className="card">
-            <input className="name-input" value={nameInput} onChange={e => setNameInput(e.target.value)} placeholder="Username..." />
             <div className="canvas-wrapper" onPointerDown={!isMobile ? handleAction : undefined}>
               {gameState === 'playing' && (
                 <div className="game-hud">
@@ -349,7 +344,7 @@ export default function ZigZag() {
           </div>
         </div>
         <div className="col-lb">
-          <Leaderboard entries={leaderboard} scoreUnit="" onClear={clearLeaderboard} />
+          <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || ''} loading={pbLoading} />
         </div>
       </div>
       <Footer />

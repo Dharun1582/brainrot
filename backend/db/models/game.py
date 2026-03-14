@@ -16,6 +16,18 @@ class Game(Base):
     description: Mapped[str | None] = mapped_column(
         String, nullable=True
     )
+    tag: Mapped[str] = mapped_column(
+        String, nullable=False, default="game"
+    )
+    color: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    rotatedText: Mapped[str | None] = mapped_column(
+        "rotatedText", String, nullable=True
+    )
+    scoreUnit: Mapped[str] = mapped_column(
+        "scoreUnit", String, nullable=False, default="points"
+    )
     tagRanges: Mapped[dict] = mapped_column(
         "tagRanges", JSONB, nullable=False, default={}
     )

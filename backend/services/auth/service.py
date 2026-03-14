@@ -70,8 +70,10 @@ async def google_sign_in(token: str, session: AsyncSession) -> tuple[User, str, 
     user = await repo.get_by_google_uid(google_uid)
 
     if user is None:
-        base_name = name.replace(" ", "")
-        existing = await repo.get_by_username(base_name)
+        base_name = "".join(c for c in name.replace(" ", "").lower() if c in "abcdefghijklmnopqrstuvwxyz0123456789_")
+        if not base_name or len(base_name) < 3:
+            base_name = "user"
+        existing = await repo.get_by_username_insensitive(base_name)
         user_name = base_name if not existing else f"{base_name}_{str(uuid.uuid4())[:4]}"
 
         user = await repo.create(

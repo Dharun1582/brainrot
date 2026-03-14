@@ -73,15 +73,15 @@ async def update_username(
     db: AsyncSession = Depends(get_db),
 ):
     import re
-    name = body.userName.strip()
+    name = body.userName.strip().lower()
     if not name or len(name) < 3 or len(name) > 20:
         raise HTTPException(status_code=400, detail="Username must be 3-20 characters")
-    if not re.match(r'^[a-zA-Z0-9_]+$', name):
-        raise HTTPException(status_code=400, detail="Only letters, numbers, and underscores allowed")
+    if not re.match(r'^[a-z0-9_]+$', name):
+        raise HTTPException(status_code=400, detail="Only lowercase letters, numbers, and underscores allowed")
 
     from db.repositories.user_repo import UserRepository
     repo = UserRepository(db)
-    existing = await repo.get_by_username(name)
+    existing = await repo.get_by_username_insensitive(name)
     if existing and existing.id != current_user.id:
         raise HTTPException(status_code=400, detail="Username already taken")
 

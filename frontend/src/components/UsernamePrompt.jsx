@@ -14,7 +14,7 @@ export default function UsernamePrompt({ onSubmit, onCancel }) {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    const trimmed = input.trim()
+    const trimmed = input.trim().toLowerCase()
     
     if (!trimmed) {
       setError('Username is required')
@@ -31,8 +31,8 @@ export default function UsernamePrompt({ onSubmit, onCancel }) {
       return
     }
     
-    if (!/^[a-zA-Z0-9_]+$/.test(trimmed)) {
-      setError('Only letters, numbers, and underscores allowed')
+    if (!/^[a-z0-9_]+$/.test(trimmed)) {
+      setError('Only lowercase letters, numbers, and underscores allowed')
       return
     }
     
@@ -154,7 +154,7 @@ export default function UsernamePrompt({ onSubmit, onCancel }) {
               type="text"
               value={input}
               onChange={(e) => {
-                setInput(e.target.value)
+                setInput(e.target.value.toLowerCase())
                 setError('')
               }}
               placeholder="Enter username..."
@@ -163,7 +163,7 @@ export default function UsernamePrompt({ onSubmit, onCancel }) {
             />
             <div className="username-modal-error">{error}</div>
             <p className="username-modal-hint">
-              3-20 characters • Letters, numbers, underscores only
+              3-20 characters • Lowercase letters, numbers, underscores only
             </p>
             <div className="button-group">
               {onCancel && (

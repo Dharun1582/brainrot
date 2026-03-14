@@ -1,10 +1,42 @@
 import { useRef, useState } from 'react'
+import { shareWithLink } from '../lib/shareScore'
 
-export default function Leaderboard({ entries = [], scoreUnit = '%', onClear }) {
+/** Unit in header only; rows show value only. Points -> "pts". */
+function scoreHeaderLabel(scoreUnit) {
+  if (scoreUnit === 'ms') return 'Score (ms)'
+  if (scoreUnit === 's') return 'Time (h:m:s)'
+  if (scoreUnit === '%' || scoreUnit === 'percent') return 'Score (%)'
+  return 'Score (pts)'
+}
+
+/** Seconds to h:mm:ss (e.g. 90 -> "0:01:30"). */
+function formatSecondsAsTime(seconds) {
+  const n = Math.max(0, Math.floor(Number(seconds)))
+  const h = Math.floor(n / 3600)
+  const m = Math.floor((n % 3600) / 60)
+  const s = n % 60
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+/** Value only for table cell (no unit). Reaction-time 10000 -> ">9999". Do-not (s) -> h:mm:ss. */
+function formatScoreDisplay(score, scoreUnit) {
+  if (scoreUnit === 'ms' && score === 10000) return '>9999'
+  if (scoreUnit === 's') return formatSecondsAsTime(score)
+  return String(score)
+}
+
+export default function Leaderboard({ entries = [], scoreUnit = '%', onClear, embedded = false, shareGameName = '', shareUsername = '', currentUsername: currentUsernameProp = '' }) {
   const [shareMsg, setShareMsg] = useState('')
   const [showConfirm, setShowConfirm] = useState(false)
   const MAX = 10
   const visible = entries.slice(0, MAX)
+  const currentUsername = (currentUsernameProp || shareUsername || '').trim().toLowerCase()
+
+  function isCurrentUser(entryName) {
+    if (!currentUsername) return false
+    const entryNorm = (entryName || '').trim().toLowerCase().replace(/^@/, '')
+    return entryNorm === currentUsername
+  }
 
   function handleClear() {
     onClear?.()
@@ -13,120 +45,68 @@ export default function Leaderboard({ entries = [], scoreUnit = '%', onClear }) 
     setTimeout(() => setShareMsg(''), 2000)
   }
 
-  async function copyCanvasToClipboard(canvas) {
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(async blob => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-          resolve()
-        } catch (e) { reject(e) }
-      })
-    })
-  }
-
   async function handleShare() {
     try {
-      const padding = 24
-      const rowHeight = 44
-      const headerHeight = 48
-      const colHeaderHeight = 36
-      const width = 520
-
-      const offscreen = document.createElement('canvas')
-      offscreen.width = width
-      offscreen.height = headerHeight + colHeaderHeight + visible.length * rowHeight + padding
-      const ctx = offscreen.getContext('2d')
-
-      // Background
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, offscreen.width, offscreen.height)
-
-      // Header bar
-      ctx.fillStyle = '#111111'
-      ctx.fillRect(0, 0, width, headerHeight)
-      ctx.fillStyle = '#ffffff'
-      ctx.font = 'bold 18px Arial'
-      ctx.textAlign = 'left'
-      ctx.fillText('🏆 Leaderboard', 20, 31)
-
-      // Column header bar
-      ctx.fillStyle = '#f5f0e8'
-      ctx.fillRect(0, headerHeight, width, colHeaderHeight)
-      ctx.fillStyle = '#555555'
-      ctx.font = 'bold 11px Arial'
-      ctx.textAlign = 'left'
-      const colY = headerHeight + 23
-      ctx.fillText('#', 20, colY)
-      ctx.fillText('NAME', 60, colY)
-      ctx.fillText('TAG', 290, colY)
-      ctx.fillText('SCORE', 430, colY)
-
-      // Separator
-      ctx.strokeStyle = '#111111'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(0, headerHeight + colHeaderHeight)
-      ctx.lineTo(width, headerHeight + colHeaderHeight)
-      ctx.stroke()
-
-      // Rows
-      visible.forEach((entry, i) => {
-        const rowY = headerHeight + colHeaderHeight + i * rowHeight
-        ctx.fillStyle = i === 0 ? '#FFF9E6' : '#ffffff'
-        ctx.fillRect(0, rowY, width, rowHeight)
-
-        ctx.strokeStyle = '#eeeeee'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(0, rowY + rowHeight)
-        ctx.lineTo(width, rowY + rowHeight)
-        ctx.stroke()
-
-        const textY = rowY + rowHeight / 2 + 6
-
-        // Rank
-        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`
-        ctx.fillStyle = '#111'
-        ctx.font = 'bold 15px Arial'
-        ctx.textAlign = 'left'
-        ctx.fillText(rank, 20, textY)
-
-        // Name
-        ctx.font = '14px Arial'
-        ctx.fillText(entry.name, 60, textY)
-
-        // Tag pill
-        const tagX = 280
-        const tagW = 90
-        const tagH = 22
-        const tagPillY = rowY + (rowHeight - tagH) / 2
-        ctx.fillStyle = entry.tagColor || '#eee'
-        ctx.beginPath()
-        ctx.roundRect(tagX, tagPillY, tagW, tagH, 999)
-        ctx.fill()
-        ctx.strokeStyle = '#111'
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-        ctx.fillStyle = '#111'
-        ctx.font = 'bold 10px Arial'
-        ctx.textAlign = 'center'
-        ctx.fillText(entry.tag.toUpperCase(), tagX + tagW / 2, tagPillY + 15)
-
-        // Score
-        ctx.fillStyle = '#111'
-        ctx.font = 'bold 14px Arial'
-        ctx.textAlign = 'left'
-        ctx.fillText(`${entry.score}${scoreUnit}`, 430, textY)
+      const gameLabel = shareGameName || 'Leaderboard'
+      const userLabel = shareUsername ? ` @${shareUsername}` : ''
+      const lines = [`My ${gameLabel} leaderboard${userLabel}`]
+      visible.slice(0, 5).forEach((entry, i) => {
+        const rank = i === 0 ? '1' : i === 1 ? '2' : i === 2 ? '3' : `${i + 1}`
+        lines.push(`${rank}. ${entry.name} — ${formatScoreDisplay(entry.score, scoreUnit)} (${entry.tag ?? '—'})`)
       })
-
-      await copyCanvasToClipboard(offscreen)
-      setShareMsg('Leaderboard image copied!')
+      const result = await shareWithLink({
+        title: gameLabel,
+        text: lines.join('\n'),
+      })
+      if (result.message) setShareMsg(result.message)
     } catch {
-      setShareMsg('Copy failed — try a different browser.')
+      setShareMsg('Share failed — try a different browser.')
     }
   }
 
   if (visible.length === 0) return null
+
+  if (embedded) {
+    return (
+      <>
+        <style>{`
+          .lb-table { display: grid; grid-template-columns: minmax(28px, auto) minmax(0, 1fr) minmax(64px, auto) minmax(48px, auto); gap: 0 10px; min-width: 0; padding: 0 12px; }
+          .lb-table .lb-col-header { display: contents; }
+          .lb-table .lb-col-header span { padding: 8px 0; border-bottom: 2px solid #111; font-family: 'Archivo Black', sans-serif; font-size: 0.7rem; letter-spacing: 1px; text-transform: uppercase; color: #555; min-width: 0; }
+          .lb-table .lb-col-header span:nth-child(1) { text-align: left; }
+          .lb-table .lb-col-header span:nth-child(2) { text-align: left; }
+          .lb-table .lb-col-header span:nth-child(3) { text-align: left; }
+          .lb-table .lb-col-header span:nth-child(4) { text-align: right; }
+          .lb-table .lb-row { display: contents; }
+          .lb-table .lb-row .lb-rank { padding: 10px 0; border-bottom: 2px solid #eee; font-family: 'Archivo Black', sans-serif; font-size: 0.95rem; text-align: left; min-width: 0; }
+          .lb-table .lb-row .lb-name { padding: 10px 0; border-bottom: 2px solid #eee; font-family: 'DM Sans', sans-serif; font-size: 0.9rem; color: #111; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .lb-table .lb-row .lb-tag { padding: 10px 0; border-bottom: 2px solid #eee; font-family: 'Archivo Black', sans-serif; font-size: 0.6rem; text-transform: uppercase; letter-spacing: 1px; min-width: 0; display: flex; align-items: center; word-break: break-word; overflow-wrap: break-word; }
+          .lb-table .lb-row .lb-tag span { display: inline-block; padding: 3px 8px; border-radius: 999px; border: 2px solid #111; max-width: 100%; word-break: break-word; overflow-wrap: break-word; }
+          .lb-table .lb-row .lb-score { padding: 10px 0; border-bottom: 2px solid #eee; font-family: 'Archivo Black', sans-serif; font-size: 0.9rem; color: #111; white-space: nowrap; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+          .lb-table .lb-row:last-child .lb-rank, .lb-table .lb-row:last-child .lb-name, .lb-table .lb-row:last-child .lb-tag, .lb-table .lb-row:last-child .lb-score { border-bottom: none; }
+          .lb-table .lb-row.lb-row-mine { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; position: relative; }
+          .lb-table .lb-row.lb-row-mine::before { content: ''; position: absolute; left: -12px; right: -12px; top: 0; bottom: 0; background: #FFF3CD; z-index: 0; pointer-events: none; }
+          .lb-table .lb-row.lb-row-mine .lb-rank, .lb-table .lb-row.lb-row-mine .lb-name, .lb-table .lb-row.lb-row-mine .lb-tag, .lb-table .lb-row.lb-row-mine .lb-score { position: relative; z-index: 1; }
+        `}</style>
+        <div className="lb-table">
+          <div className="lb-col-header">
+            <span>#</span>
+            <span>Name</span>
+            <span>Tag</span>
+            <span>{scoreHeaderLabel(scoreUnit)}</span>
+          </div>
+          {visible.map((entry, i) => (
+            <div key={i} className={`lb-row${isCurrentUser(entry.name) ? ' lb-row-mine' : ''}`}>
+              <span className="lb-rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</span>
+              <span className="lb-name">{entry.name}</span>
+              <span className="lb-tag"><span style={{ background: entry.tagColor ?? '#888', color: '#111' }}>{entry.tag ?? '—'}</span></span>
+              <span className="lb-score">{formatScoreDisplay(entry.score, scoreUnit)}</span>
+            </div>
+          ))}
+        </div>
+      </>
+    )
+  }
 
   return (
     <>
@@ -174,10 +154,11 @@ export default function Leaderboard({ entries = [], scoreUnit = '%', onClear }) 
         }
         .lb-row:last-child { border-bottom: none; }
         .lb-row.gold { background: #FFF9E6; }
+        .lb-row.lb-row-mine { background: #FFF3CD; }
         .lb-rank  { font-family: 'Archivo Black', sans-serif; width: 28px; flex-shrink: 0; font-size: 0.95rem; }
         .lb-name  { flex: 1; color: #111; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .lb-tag   { flex-shrink: 0; font-family: 'Archivo Black', sans-serif; font-size: 0.6rem; text-transform: uppercase; letter-spacing: 1px; padding: 3px 8px; border-radius: 999px; border: 2px solid #111; white-space: nowrap; }
-        .lb-score { font-family: 'Archivo Black', sans-serif; color: #111; flex-shrink: 0; font-size: 0.9rem; }
+        .lb-score { font-family: 'Archivo Black', sans-serif; color: #111; flex-shrink: 0; font-size: 0.9rem; white-space: nowrap; }
         .lb-share-btn {
           font-family: 'Archivo Black', sans-serif;
           font-size: 0.78rem;
@@ -253,20 +234,20 @@ export default function Leaderboard({ entries = [], scoreUnit = '%', onClear }) 
             <span style={{ width: '28px', flexShrink: 0 }}>#</span>
             <span style={{ flex: 1 }}>Name</span>
             <span style={{ marginRight: '8px' }}>Tag</span>
-            <span>Score</span>
+            <span>{scoreHeaderLabel(scoreUnit)}</span>
           </div>
 
           {/* Rows */}
           {visible.map((entry, i) => (
-            <div key={i} className={`lb-row ${i === 0 ? 'gold' : ''}`}>
+            <div key={i} className={`lb-row ${i === 0 ? 'gold' : ''}${isCurrentUser(entry.name) ? ' lb-row-mine' : ''}`}>
               <span className="lb-rank">
                 {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}
               </span>
               <span className="lb-name">{entry.name}</span>
-              <span className="lb-tag" style={{ background: entry.tagColor, color: '#111' }}>
-                {entry.tag}
+              <span className="lb-tag" style={{ background: entry.tagColor ?? '#888', color: '#111' }}>
+                {entry.tag ?? '—'}
               </span>
-              <span className="lb-score">{entry.score}{scoreUnit}</span>
+              <span className="lb-score">{formatScoreDisplay(entry.score, scoreUnit)}</span>
             </div>
           ))}
         </div>

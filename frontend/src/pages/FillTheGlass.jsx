@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import Leaderboard from '../components/Leaderboard'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
 
-const MAX_LEADERBOARD = 10
 const ROUNDS = 5
 
 const LEVELS = [
@@ -39,42 +41,27 @@ function getRoundMsg(acc) {
   if (acc >= 45) return pick(ROUND_MSGS.meh)
   return pick(ROUND_MSGS.bad)
 }
-function getVerdict(avg) {
-  if (avg >= 97) return { tag: 'POURING GOD', color: '#FFD93D', msg: pick(FINAL_MSGS.god) }
-  if (avg >= 88) return { tag: 'SURGEON', color: '#6BCB77', msg: pick(FINAL_MSGS.great) }
-  if (avg >= 75) return { tag: 'STEADY HANDS', color: '#74C0FC', msg: pick(FINAL_MSGS.decent) }
-  if (avg >= 55) return { tag: 'SHAKY', color: '#FF9F43', msg: pick(FINAL_MSGS.shaky) }
-  return { tag: 'SPILLER', color: '#FF6B6B', msg: pick(FINAL_MSGS.bad) }
-}
 
 export default function FillTheGlass() {
+  const { user, authFetch } = useAuth()
+  const { submitScore } = useScoreSync({ user, authFetch })
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('fill-the-glass', { user, authFetch })
   const [round, setRound] = useState(0)
   const [fillPercent, setFillPercent] = useState(0)
   const [pouring, setPouring] = useState(false)
   const [roundDone, setRoundDone] = useState(false)
   const [gameOver, setGameOver] = useState(false)
   const [scores, setScores] = useState([])
-  const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('filltheglass_leaderboard', MAX_LEADERBOARD)
-  const [nameInput, setNameInput] = useState('')
   const [lastRoundAcc, setLastRoundAcc] = useState(null)
   const [lastRoundMsg, setLastRoundMsg] = useState('')
   const [finalVerdict, setFinalVerdict] = useState(null)
   const intervalRef = useRef(null)
-  const nameRef = useRef('')
   const canvasRef = useRef(null)
   const fillRef = useRef(0)
   const audioCtxRef = useRef(null)
   const pourNodesRef = useRef(null)
   const waveOffsetRef = useRef(0)
   const bubblesRef = useRef([])
-
-  useEffect(() => {
-    const stored = localStorage.getItem('brainrotter_username')
-    if (stored) {
-      setNameInput(stored)
-      nameRef.current = stored
-    }
-  }, [])
 
   function getAudioCtx() {
     if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
@@ -495,11 +482,18 @@ export default function FillTheGlass() {
     const newScores = [...scores]
     if (round + 1 >= ROUNDS) {
       const avg = Math.round(newScores.reduce((a, b) => a + b, 0) / newScores.length)
-      const v = getVerdict(avg)
-      setFinalVerdict(v)
-      const name = nameRef.current.trim() || 'anonymous_user'
-      addEntry({ name, score: avg, tag: v.tag, tagColor: v.color })
+      const name = (user?.userName || '').trim() === '' ? 'anonymous_user' : user.userName.trim()
       setGameOver(true)
+      setFinalVerdict(null)
+      fetchTagForScore('fill-the-glass', avg)
+        .then(({ tag, color, msg }) => {
+          setFinalVerdict({ tag, color, msg: msg ?? null })
+          submitScore('fill-the-glass', avg, tag).then(() => refreshPb())
+        })
+        .catch(() => {
+          setFinalVerdict({ tag: '—', color: '#888', msg: null })
+          submitScore('fill-the-glass', avg, '—').then(() => refreshPb())
+        })
     } else {
       setRound(r => r + 1)
       fillRef.current = 0
@@ -615,13 +609,6 @@ export default function FillTheGlass() {
           padding: 7px 12px; display: flex; justify-content: space-between; align-items: center;
         }
         .score-block { animation: popIn 0.35s cubic-bezier(.34,1.56,.64,1); }
-        .name-input {
-          font-family: 'DM Sans', sans-serif; font-size: 0.85rem;
-          padding: 7px 14px; border: 3px solid #111; border-radius: 999px;
-          background: #f5f0e8; box-shadow: 3px 3px 0 #111;
-          outline: none; width: 100%; text-align: center; color: #111; box-sizing: border-box;
-        }
-        .name-input:focus { box-shadow: 5px 5px 0 #111; }
         .btn {
           font-family: 'Archivo Black', sans-serif; font-size: 0.95rem;
           padding: 11px 20px; border: 3px solid #111; border-radius: 999px;
@@ -643,23 +630,6 @@ export default function FillTheGlass() {
 
           {/* ── Col 1: Play ── */}
           <div className="col-play">
-
-            {/* Name */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
-              <label style={{ fontFamily: '"DM Sans", sans-serif', fontSize: '0.8rem', color: '#555', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                Your name
-              </label>
-              <input
-                className="name-input" type="text" value={nameInput}
-                onChange={e => { setNameInput(e.target.value); nameRef.current = e.target.value }}
-                onBlur={() => {
-                  const val = nameInput.trim() === '' ? 'anonymous_user' : nameInput.trim()
-                  setNameInput(val); nameRef.current = val
-                }}
-                maxLength={20} placeholder="anonymous_user"
-              />
-            </div>
-
             {/* Round pips + level */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
               <span className="round-label">Round</span>
@@ -718,12 +688,19 @@ export default function FillTheGlass() {
             )}
 
             {/* Final result */}
+            {gameOver && !finalVerdict && (
+              <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                <span className="round-label">Final Score</span>
+                <div className="score-number">{avgScore}%</div>
+                <div className="score-msg" style={{ color: '#888' }}>Loading…</div>
+              </div>
+            )}
             {gameOver && finalVerdict && (
               <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
                 <span className="round-label">Final Score</span>
                 <div className="score-number">{avgScore}%</div>
                 <span className="score-tag" style={{ background: finalVerdict.color }}>{finalVerdict.tag}</span>
-                <div className="score-msg">{finalVerdict.msg}</div>
+                {finalVerdict.msg && <div className="score-msg">{finalVerdict.msg}</div>}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', marginTop: '4px' }}>
                   {scores.map((s, i) => (
                     <div key={i} className="round-row" style={{
@@ -753,12 +730,10 @@ export default function FillTheGlass() {
             )}
           </div>
 
-          {/* ── Col 3: Leaderboard ── */}
-          {leaderboard.length > 0 && (
-            <div className="col-lb">
-              <Leaderboard entries={leaderboard} scoreUnit="%" onClear={clearLeaderboard} />
-            </div>
-          )}
+          {/* ── Col 3: Personal best ── */}
+          <div className="col-lb">
+            <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
+          </div>
 
         </div>
         <Footer />

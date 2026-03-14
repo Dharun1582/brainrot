@@ -3,6 +3,8 @@ from sqlalchemy import select, delete
 from db.models.personal_best import PersonalBest
 import uuid
 
+TOP_N = 3
+
 
 class PersonalBestRepository:
 
@@ -12,28 +14,23 @@ class PersonalBestRepository:
     async def get_by_user_and_game(
         self, user_id: uuid.UUID, game_id: uuid.UUID
     ) -> list[PersonalBest]:
-        """
-        Returns the player's top 5 for a specific game, ordered by rank.
-        """
+        """Top 3 for this user/game, ordered by score descending."""
         result = await self.session.execute(
             select(PersonalBest)
             .where(
                 PersonalBest.userId == user_id,
                 PersonalBest.gameId == game_id,
             )
-            .order_by(PersonalBest.rank)
+            .order_by(PersonalBest.score.desc())
         )
         return list(result.scalars().all())
 
     async def get_by_user(self, user_id: uuid.UUID) -> list[PersonalBest]:
-        """
-        Returns all personal best entries for a user across all games,
-        ordered by game then rank.
-        """
+        """All personal best entries for a user, by game then score desc."""
         result = await self.session.execute(
             select(PersonalBest)
             .where(PersonalBest.userId == user_id)
-            .order_by(PersonalBest.gameId, PersonalBest.rank)
+            .order_by(PersonalBest.gameId, PersonalBest.score.desc())
         )
         return list(result.scalars().all())
 
@@ -45,54 +42,51 @@ class PersonalBestRepository:
         tag: str,
     ) -> PersonalBest | None:
         """
-        Submits a score to personal bests.
-        - If fewer than 5 entries exist, always insert.
-        - If 5 entries exist, only insert if score beats the 5th place.
-        - Removes the displaced 5th place entry if needed.
-        - Re-ranks all entries after insert.
-        - Returns the new entry or None if score did not qualify.
+        If score is in top 3 for this user/game: insert and drop any excess (keep top 3 by score).
+        Otherwise return None. No rank column; order by score when reading.
         """
-        entries = await self.get_by_user_and_game(user_id, game_id)
+        result = await self.session.execute(
+            select(PersonalBest)
+            .where(
+                PersonalBest.userId == user_id,
+                PersonalBest.gameId == game_id,
+            )
+            .order_by(PersonalBest.score.desc())
+            .with_for_update()
+        )
+        entries = list(result.scalars().all())
 
-        # Does not qualify
-        if len(entries) >= 5 and score <= entries[-1].score:
+        if len(entries) >= TOP_N and score <= entries[-1].score:
             return None
 
         try:
-            # Remove lowest entry if already at 5
-            if len(entries) >= 5:
-                await self.session.execute(
-                    delete(PersonalBest).where(
-                        PersonalBest.userId == user_id,
-                        PersonalBest.gameId == game_id,
-                        PersonalBest.rank == 5,
-                    )
-                )
-
-            # Insert new entry at rank 0, re-rank below
             new_entry = PersonalBest(
                 userId=user_id,
                 gameId=game_id,
                 score=score,
                 tag=tag,
-                rank=0,
             )
             self.session.add(new_entry)
             await self.session.flush()
 
-            # Reload all entries including new one and re-rank
+            # Keep only top TOP_N by score
             result = await self.session.execute(
-                select(PersonalBest)
+                select(PersonalBest.id)
                 .where(
                     PersonalBest.userId == user_id,
                     PersonalBest.gameId == game_id,
                 )
                 .order_by(PersonalBest.score.desc())
+                .limit(TOP_N)
             )
-            all_entries = list(result.scalars().all())
-
-            for i, entry in enumerate(all_entries):
-                entry.rank = i + 1
+            keep_ids = [r[0] for r in result.all()]
+            await self.session.execute(
+                delete(PersonalBest).where(
+                    PersonalBest.userId == user_id,
+                    PersonalBest.gameId == game_id,
+                    ~PersonalBest.id.in_(keep_ids),
+                )
+            )
 
             await self.session.commit()
             await self.session.refresh(new_entry)
@@ -105,54 +99,26 @@ class PersonalBestRepository:
     async def delete_entry(
         self, user_id: uuid.UUID, game_id: uuid.UUID, rank: int
     ) -> None:
-        """
-        Deletes a specific personal best entry by rank.
-        Raises if entry not found.
-        Re-ranks remaining entries after deletion.
-        """
+        """Delete the entry at 1-based position (1 = best score). No re-rank."""
         result = await self.session.execute(
-            select(PersonalBest).where(
+            select(PersonalBest)
+            .where(
                 PersonalBest.userId == user_id,
                 PersonalBest.gameId == game_id,
-                PersonalBest.rank == rank,
             )
+            .order_by(PersonalBest.score.desc())
         )
-        entry = result.scalar_one_or_none()
-
-        if entry is None:
+        entries = list(result.scalars().all())
+        if rank < 1 or rank > len(entries):
             raise LookupError(
                 f"Personal best rank {rank} not found for user {user_id} in game {game_id}"
             )
-
-        try:
-            await self.session.delete(entry)
-            await self.session.flush()
-
-            # Re-rank remaining entries
-            result = await self.session.execute(
-                select(PersonalBest)
-                .where(
-                    PersonalBest.userId == user_id,
-                    PersonalBest.gameId == game_id,
-                )
-                .order_by(PersonalBest.score.desc())
-            )
-            remaining = list(result.scalars().all())
-
-            for i, e in enumerate(remaining):
-                e.rank = i + 1
-
-            await self.session.commit()
-
-        except Exception as e:
-            await self.session.rollback()
-            raise RuntimeError(f"Failed to delete personal best: {e}") from e
+        entry = entries[rank - 1]
+        await self.session.delete(entry)
+        await self.session.commit()
 
     async def clear_by_user(self, user_id: uuid.UUID) -> None:
-        """
-        Clears all personal best entries for a user across all games.
-        Useful when deactivating or resetting a user.
-        """
+        """Clear all personal best entries for a user."""
         try:
             await self.session.execute(
                 delete(PersonalBest).where(PersonalBest.userId == user_id)

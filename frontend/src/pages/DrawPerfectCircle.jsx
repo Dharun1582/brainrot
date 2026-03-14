@@ -1,11 +1,14 @@
 import { useRef, useState, useEffect } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import Leaderboard from '../components/Leaderboard'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
+import { shareWithLink } from '../lib/shareScore'
 
 const MIN_RADIUS = 80
-const MAX_LEADERBOARD = 10
 const CANVAS_SIZE = 600
 const CX = CANVAS_SIZE / 2
 const CY = CANVAS_SIZE / 2
@@ -24,22 +27,6 @@ function getVerdict(s) {
   if (s >= 60) return messages.decent
   if (s >= 40) return messages.bad
   return messages.terrible
-}
-
-function getTag(s) {
-  if (s >= 95) return 'perfect'
-  if (s >= 80) return 'great'
-  if (s >= 60) return 'decent'
-  if (s >= 40) return 'bad'
-  return 'terrible'
-}
-
-function getTagColor(tag) {
-  return tag === 'perfect' ? '#FFD93D'
-    : tag === 'great' ? '#6BCB77'
-      : tag === 'decent' ? '#74C0FC'
-        : tag === 'bad' ? '#FFA94D'
-          : '#FF6B6B'
 }
 
 function scoreCircle(points) {
@@ -148,13 +135,14 @@ function angleDiff(a, b) {
 
 export default function DrawPerfectCircle() {
   const canvasRef = useRef(null)
+  const { user, authFetch } = useAuth()
+  const { submitScore } = useScoreSync({ user, authFetch })
   const [drawing, setDrawing] = useState(false)
   const [points, setPoints] = useState([])
   const [score, setScore] = useState(null)
   const [message, setMessage] = useState('')
   const [shareMsg, setShareMsg] = useState('')
-  const [nameInput, setNameInput] = useState('')
-  const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('drawcircle_leaderboard', MAX_LEADERBOARD)
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('draw-perfect-circle', { user, authFetch })
   const [everDrawn, setEverDrawn] = useState(false)
 
   const startAngleRef = useRef(null)
@@ -162,13 +150,6 @@ export default function DrawPerfectCircle() {
   const lastAngleRef = useRef(null)
   const forcedEndRef = useRef(false)
   const pointsRef = useRef([])
-
-  useEffect(() => {
-    const stored = localStorage.getItem('brainrotter_username')
-    if (stored) {
-      setNameInput(stored)
-    }
-  }, [])
 
   function drawCanvas(pts) {
     const canvas = canvasRef.current
@@ -312,8 +293,9 @@ export default function DrawPerfectCircle() {
     setScore(s)
     setMessage(msg)
 
-    const finalName = nameInput.trim() === '' ? 'anonymous_user' : nameInput.trim()
-    addEntry({ name: finalName, score: s, tag: getTag(s), tagColor: getTagColor(getTag(s)) })
+    fetchTagForScore('draw-perfect-circle', s)
+      .then(({ tag }) => submitScore('draw-perfect-circle', s, tag).then(() => refreshPb()))
+      .catch(() => submitScore('draw-perfect-circle', s, '—').then(() => refreshPb()))
   }
 
   function handleReset() {
@@ -327,52 +309,14 @@ export default function DrawPerfectCircle() {
   }
 
   async function handleShare() {
+    const username = (user?.userName || '').trim() || 'anonymous'
     try {
-      const sourceCanvas = canvasRef.current
-      const padding = 24
-      const extraHeight = 120
-
-      const offscreen = document.createElement('canvas')
-      offscreen.width = sourceCanvas.width + padding * 2
-      offscreen.height = sourceCanvas.height + extraHeight + padding * 2
-      const ctx = offscreen.getContext('2d')
-
-      // Background
-      ctx.fillStyle = '#f5f0e8'
-      ctx.fillRect(0, 0, offscreen.width, offscreen.height)
-
-      // Draw the circle canvas
-      ctx.drawImage(sourceCanvas, padding, padding)
-
-      // Score
-      ctx.fillStyle = '#111'
-      ctx.font = 'bold 64px Arial'
-      ctx.textAlign = 'center'
-      ctx.fillText(`${score}%`, offscreen.width / 2, sourceCanvas.height + padding + 72)
-
-      // Message
-      ctx.fillStyle = '#FF6B6B'
-      ctx.font = 'bold 20px Arial'
-      ctx.fillText(message.toUpperCase(), offscreen.width / 2, sourceCanvas.height + padding + 104)
-
-      await copyCanvasToClipboard(offscreen)
-      setShareMsg('Copied to clipboard!')
+      const text = `Draw Perfect Circle | @${username} | Score: ${score}% | ${message || '—'}`
+      const result = await shareWithLink({ title: 'Draw Perfect Circle', text })
+      if (result.message) setShareMsg(result.message)
     } catch {
-      setShareMsg('Copy failed — try a different browser.')
+      setShareMsg('Share failed — try a different browser.')
     }
-  }
-
-  async function copyCanvasToClipboard(canvas) {
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(async blob => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-          resolve()
-        } catch (e) {
-          reject(e)
-        }
-      })
-    })
   }
 
   return (
@@ -447,23 +391,6 @@ export default function DrawPerfectCircle() {
           -webkit-tap-highlight-color: transparent;
           user-select: none;
         }
-
-.name-input {
-  font-family: 'DM Sans', sans-serif;
-  font-size: 0.85rem;
-  padding: 7px 14px;
-  border: 3px solid #111;
-  border-radius: 999px;
-  background: #f5f0e8;
-  box-shadow: 3px 3px 0 #111;
-  outline: none;
-  width: 100%;
-  text-align: center;
-  color: #111;
-  box-sizing: border-box;
-}
-
-        .name-input:focus { box-shadow: 5px 5px 0 #111; }
 
         .btn {
           font-family: 'Archivo Black', sans-serif;
@@ -592,21 +519,6 @@ export default function DrawPerfectCircle() {
 
           {/* ── Column 1: Draw (always fixed size) ── */}
           <div className="col-draw">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <label style={{ fontFamily: '"DM Sans", sans-serif', fontSize: '0.8rem', color: '#555', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                Your name
-              </label>
-              <input
-                className="name-input"
-                type="text"
-                value={nameInput}
-                onChange={e => setNameInput(e.target.value)}
-                onBlur={() => { if (nameInput.trim() === '') setNameInput('anonymous_user') }}
-                maxLength={20}
-                placeholder="anonymous_user"
-              />
-            </div>
-
             <div className="canvas-wrapper">
               <canvas
                 ref={canvasRef}
@@ -643,11 +555,9 @@ export default function DrawPerfectCircle() {
             </div>
           )}
 
-        {leaderboard.length > 0 && (
-          <div className="col-lb">
-            <Leaderboard entries={leaderboard} scoreUnit="%" onClear={clearLeaderboard} />
-          </div>
-        )}
+        <div className="col-lb">
+          <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
+        </div>
 
         </div>
 

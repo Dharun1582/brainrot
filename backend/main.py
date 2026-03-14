@@ -12,13 +12,18 @@ from db.base import engine
 from services.say_no.router import router as say_no_router
 from services.something_to_ponder.router import router as something_to_ponder_router
 from services.auth.router import router as auth_router
+from services.games.cache import load_games_cache
+from services.games.router import router as games_router
+from services.scores.router import router as scores_router
 
 limiter = Limiter(key_func=get_remote_address)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup — connection pool is created automatically by engine
+    # Startup — warm up games cache
+    app.state.games_cache = await load_games_cache()
+    # Connection pool is created lazily by engine as needed
     yield
     # Shutdown — dispose engine cleanly
     await engine.dispose()
@@ -49,6 +54,8 @@ app.add_middleware(
 app.include_router(say_no_router)
 app.include_router(something_to_ponder_router)
 app.include_router(auth_router)
+app.include_router(games_router)
+app.include_router(scores_router)
 
 # Serve React frontend in production
 FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"
