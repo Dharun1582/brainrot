@@ -399,27 +399,28 @@ export default function Dashboard() {
         .username-modal-btn.secondary { background: #fff; }
       `}</style>
 
-      {/* Header: same structure as Leaderboards — badge + title + description left; nav + profile right; something to ponder below right */}
+      {/* Header: full-width top row (badge left, hamburger right); then title/description left, nav+thought right */}
       <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflowX: 'hidden' }}>
         <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0 }}>
+          {/* One line: "time wasters" left, hamburger right (same row on mobile) */}
+          <div className="header-top-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '10px' }}>
+            <span style={{ background: '#FF6B6B', color: '#fff', fontFamily: '"Archivo Black", sans-serif', fontSize: '0.7rem', letterSpacing: '2.5px', padding: '4px 12px', borderRadius: '999px', border: '2px solid #111', textTransform: 'uppercase' }}>
+              time wasters
+            </span>
+            <button
+              type="button"
+              className={`hamburger-btn ${showMobileMenu ? 'open' : ''}`}
+              onClick={() => setShowMobileMenu((s) => !s)}
+              aria-label="Menu"
+              aria-expanded={showMobileMenu}
+            >
+              <span />
+              <span />
+              <span />
+            </button>
+          </div>
           <div className="hero-row" style={{ alignItems: 'flex-start' }}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '10px' }}>
-                <span style={{ background: '#FF6B6B', color: '#fff', fontFamily: '"Archivo Black", sans-serif', fontSize: '0.7rem', letterSpacing: '2.5px', padding: '4px 12px', borderRadius: '999px', border: '2px solid #111', textTransform: 'uppercase' }}>
-                  time wasters
-                </span>
-                <button
-                  type="button"
-                  className={`hamburger-btn ${showMobileMenu ? 'open' : ''}`}
-                  onClick={() => setShowMobileMenu((s) => !s)}
-                  aria-label="Menu"
-                  aria-expanded={showMobileMenu}
-                >
-                  <span />
-                  <span />
-                  <span />
-                </button>
-              </div>
               <h1 style={{ fontFamily: '"Archivo Black", sans-serif', fontSize: 'clamp(2.8rem, 7vw, 5rem)', color: '#111', lineHeight: 1, letterSpacing: '-2px', marginBottom: '8px' }}>
                 Brainrot 🥀
               </h1>
