@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { fetchSomethingToPonder } from '../api/index.js'
 import Leaderboard from '../components/Leaderboard'
 import TableSkeleton from '../components/TableSkeleton'
+import { shareWithLink } from '../lib/shareScore'
 
 /** Games that have no leaderboard (no scores table). Excluded from Leaderboards page and its filter. */
 const GAMES_WITHOUT_LEADERBOARD = ['biggest-joke', 'say-no']
@@ -39,9 +40,20 @@ export default function Leaderboards() {
   const [thoughtLoading, setThoughtLoading] = useState(true)
   const [visible, setVisible] = useState(true)
   const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0)
+  const [inviteMsg, setInviteMsg] = useState('')
   const dropdownRef = useRef(null)
 
   const username = user?.userName || ''
+
+  const INVITE_TEXT = 'Wasting time has never been this good. Join me on Brainrot 🥀'
+  async function handleInvite() {
+    setInviteMsg('')
+    const result = await shareWithLink({ title: 'Join Brainrot', text: INVITE_TEXT })
+    if (result.message) {
+      setInviteMsg(result.message)
+      setTimeout(() => setInviteMsg(''), 2500)
+    }
+  }
 
   // Load games that have leaderboards; default to all selected
   useEffect(() => {
@@ -201,7 +213,7 @@ export default function Leaderboards() {
         .user-menu { position: relative; z-index: 100; }
         .user-menu-btn { font-family: 'Archivo Black', sans-serif; font-size: 0.75rem; padding: 8px 16px; border: 3px solid #111; border-radius: 999px; background: #fff; color: #111; cursor: pointer; box-shadow: 3px 3px 0 #111; transition: transform 0.15s, box-shadow 0.15s; display: flex; align-items: center; gap: 6px; }
         .user-menu-btn:hover { transform: translateY(-2px); box-shadow: 5px 5px 0 #111; }
-        .user-menu-dropdown { position: absolute; top: calc(100% + 8px); right: 0; background: #fff; border: 3px solid #111; border-radius: 12px; box-shadow: 4px 4px 0 #111; min-width: 180px; overflow: hidden; animation: dropdownSlide 0.2s ease; }
+        .user-menu-dropdown { position: absolute; top: calc(100% + 8px); right: 0; z-index: 1000; background: #fff; border: 3px solid #111; border-radius: 12px; box-shadow: 4px 4px 0 #111; min-width: 180px; overflow: hidden; animation: dropdownSlide 0.2s ease; }
         @keyframes dropdownSlide { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
         .dropdown-item { font-family: 'DM Sans', sans-serif; font-size: 0.85rem; padding: 12px 16px; cursor: pointer; border: none; background: none; width: 100%; text-align: left; transition: background 0.15s; display: flex; align-items: center; gap: 8px; color: #111; }
         .dropdown-item:hover { background: #f5f0e8; }
@@ -399,9 +411,9 @@ export default function Leaderboards() {
         document.body
       )}
 
-      {/* Header: badge + hamburger (mobile) on same line; title + description; right: nav + thought */}
-      <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflowX: 'hidden' }}>
-        <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0 }}>
+      {/* Header: no overflow so username dropdown is not clipped */}
+      <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflow: 'visible' }}>
+        <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0, overflow: 'visible' }}>
           <div className="hero-row" style={{ alignItems: 'flex-start' }}>
             <div>
               <div className="header-badge-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '10px' }}>
@@ -429,6 +441,9 @@ export default function Leaderboards() {
                   </button>
                   {showUserDropdown && (
                     <div className="user-menu-dropdown">
+                      <button type="button" className="dropdown-item" onClick={() => { handleInvite(); setShowUserDropdown(false); }}>
+                        <span>📨</span><span>Invite friends</span>
+                      </button>
                       <button type="button" className="dropdown-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowUserDropdown(false); }}>
                         <span>✏️</span><span>Edit Username</span>
                       </button>
@@ -439,14 +454,17 @@ export default function Leaderboards() {
                     </div>
                   )}
                 </div>
+                {inviteMsg && <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.8rem', color: '#6BCB77', alignSelf: 'center' }}>{inviteMsg}</span>}
               </div>
               {showMobileMenu && (
                 <>
                   <div className="mobile-menu-overlay" onClick={() => setShowMobileMenu(false)} aria-hidden />
                   <div className="mobile-menu-panel">
                     <Link to="/" className="mobile-menu-item" onClick={() => setShowMobileMenu(false)}>🏠 Dashboard</Link>
+                    <button type="button" className="mobile-menu-item" onClick={() => { handleInvite(); setShowMobileMenu(false); }}>📨 Invite friends</button>
                     <button type="button" className="mobile-menu-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowMobileMenu(false); }}>✏️ Edit Username</button>
                     <button type="button" className="mobile-menu-item" onClick={() => { logout(); setShowMobileMenu(false); }}>🚪 Logout</button>
+                    {inviteMsg && <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.85rem', color: '#6BCB77', margin: '8px 0 0', padding: '0 16px' }}>{inviteMsg}</p>}
                   </div>
                 </>
               )}
