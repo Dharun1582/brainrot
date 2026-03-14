@@ -1,9 +1,15 @@
 services:
   - type: web
     name: brainrot
-    runtime: python
+    runtime: node
     buildCommand: pip install -r backend/requirements.txt && cd frontend && npm install && npm run build
     startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    # In Render Dashboard (Environment), set:
+    # - SUPABASE_POSTGRES_POOLER, GOOGLE_CLIENT_ID, JWT_SECRET
+    # - VITE_GOOGLE_CLIENT_ID (same as GOOGLE_CLIENT_ID for the frontend build)
+    # - VITE_API_URL: leave EMPTY (so the app calls same origin). Do NOT use localhost.
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.0
+      - key: SUPABASE_POSTGRES_POOLER
+      - key: JWT_SECRET
+      - key: GOOGLE_CLIENT_ID
+      - key: VITE_GOOGLE_CLIENT_ID
