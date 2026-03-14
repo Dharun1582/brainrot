@@ -1,8 +1,11 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import Leaderboard from '../components/Leaderboard'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
 
 const W = 900
 const H = 400
@@ -16,14 +19,6 @@ const INITIAL_SPEED = 5
 const SPEED_INCREMENT = 0.002
 const OBSTACLE_INTERVAL_BASE_MIN = 90
 const OBSTACLE_INTERVAL_BASE_MAX = 140
-
-function getTag(score) {
-  if (score >= 3000) return { tag: 'EXTINCTION EVENT', color: '#FF6B6B' }
-  if (score >= 1500) return { tag: 'APEX PREDATOR', color: '#FF9F43' }
-  if (score >= 700)  return { tag: 'SURVIVOR', color: '#FFD93D' }
-  if (score >= 250)  return { tag: 'STILL TRYING', color: '#74C0FC' }
-  return { tag: 'TRIPPED ON DAY 1', color: '#aaa' }
-}
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath()
@@ -110,37 +105,29 @@ function playDinoJumpSound(audioCtx) {
 }
 
 export default function DinoRun() {
+  const auth = useAuth()
+  const { submitScore } = useScoreSync(auth)
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('dino-run', auth)
+
   const canvasRef = useRef(null)
   const animFrameRef = useRef(null)
   const gameStateRef = useRef(null)
-  const nameRef = useRef('anonymous_user')
   const audioCtxRef = useRef(null)
   const fahhhAudioRef = useRef(null)
-
   const [uploadedImages, setUploadedImages] = useState([])
   const [uploadedSounds, setUploadedSounds] = useState([])
   const [selectedImage, setSelectedImage] = useState('dino')
   const [selectedSound, setSelectedSound] = useState('dino')
   const selectedSoundRef = useRef('dino')
   const uploadedSoundsRef = useRef([])
-
   const [phase, setPhase] = useState('idle')
-  const [nameInput, setNameInput] = useState('')
-  const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('dinorun_leaderboard', 10)
   const [finalScore, setFinalScore] = useState(0)
   const [imageError, setImageError] = useState('')
   const [audioError, setAudioError] = useState('')
   const [imageTooltip, setImageTooltip] = useState(false)
   const [audioTooltip, setAudioTooltip] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
-
-  useEffect(() => {
-    const stored = localStorage.getItem('brainrotter_username')
-    if (stored) {
-      setNameInput(stored)
-      nameRef.current = stored
-    }
-  }, [])
+  const [resolvedTag, setResolvedTag] = useState(null)
 
   useEffect(() => {
     fahhhAudioRef.current = new Audio('/sounds/fahhh.mp3')
@@ -297,6 +284,7 @@ export default function DinoRun() {
 
   function startGame() {
     gameStateRef.current = initGameState()
+    setResolvedTag(null)
     setPhase('playing')
     setFinalScore(0)
   }
@@ -342,9 +330,16 @@ export default function DinoRun() {
         const finalS = s.score
         setFinalScore(finalS)
         setPhase('dead')
-        const name = nameRef.current.trim() || 'anonymous_user'
-        const { tag, color } = getTag(finalS)
-        addEntry({ name, score: finalS, tag, tagColor: color })
+        const name = (auth?.user?.userName || '').trim() === '' ? 'anonymous_user' : auth.user.userName.trim()
+        fetchTagForScore('dino-run', finalS)
+          .then(({ tag, color }) => {
+            setResolvedTag({ tag, color })
+            submitScore('dino-run', finalS, tag).then(() => refreshPb())
+          })
+          .catch(() => {
+            setResolvedTag({ tag: '—', color: '#888' })
+            submitScore('dino-run', finalS, '—').then(() => refreshPb())
+          })
         return
       }
 
@@ -446,7 +441,8 @@ export default function DinoRun() {
     display: 'inline-block',
   })
 
-  const { tag: currentTag, color: currentTagColor } = getTag(finalScore)
+  const currentTag = resolvedTag?.tag ?? '—'
+  const currentTagColor = resolvedTag?.color ?? '#888'
 
   return (
     <>
@@ -490,13 +486,6 @@ export default function DinoRun() {
         }
         .btn:hover { transform: translateY(-2px); box-shadow: 6px 6px 0 #111; }
         .btn-green { background: #6BCB77; color: #111; }
-        .name-input {
-          font-family: 'DM Sans', sans-serif; font-size: 0.85rem;
-          padding: 7px 14px; border: 3px solid #111; border-radius: 999px;
-          background: #f5f0e8; box-shadow: 3px 3px 0 #111;
-          outline: none; width: 100%; text-align: center; color: #111;
-        }
-        .name-input:focus { box-shadow: 5px 5px 0 #111; }
         .name-input:disabled { opacity: 0.5; cursor: not-allowed; }
         .persona-select {
           font-family: 'DM Sans', sans-serif; font-size: 0.82rem;
@@ -567,19 +556,7 @@ export default function DinoRun() {
         <div style={{ maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
           <div className="game-layout">
 
-            <div className="col-canvas">
-
-              {/* Name */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <label style={{ fontFamily: '"DM Sans", sans-serif', fontSize: '0.8rem', color: '#555', whiteSpace: 'nowrap', flexShrink: 0 }}>Your name</label>
-                <input
-                  className="name-input" type="text" value={nameInput}
-                  onChange={e => { setNameInput(e.target.value); nameRef.current = e.target.value }}
-                  onBlur={() => { const val = nameInput.trim() === '' ? 'anonymous_user' : nameInput.trim(); setNameInput(val); nameRef.current = val }}
-                  maxLength={20} placeholder="anonymous_user" disabled={phase === 'playing'}
-                />
-              </div>
-
+              <div className="col-canvas">
               {/* Persona selectors */}
               <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
 
@@ -721,8 +698,8 @@ export default function DinoRun() {
               </div>
             </div>
 
-            <div className={`col-lb${leaderboard.length === 0 ? ' col-lb-empty' : ''}`}>
-              <Leaderboard entries={leaderboard} scoreUnit="pts" onClear={clearLeaderboard} />
+            <div className="col-lb">
+              <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
             </div>
 
           </div>

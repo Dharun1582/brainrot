@@ -12,6 +12,7 @@ import PixelBreaker from './pages/PixelBreaker'
 import DinoRun from './pages/DinoRun'
 import FillTheGlass from './pages/FillTheGlass'
 import ZigZag from './pages/ZigZag'
+import Leaderboards from './pages/Leaderboards'
 
 function AppRoutes() {
   const { user, loading } = useAuth()
@@ -50,6 +51,7 @@ function AppRoutes() {
         <Route path="/dino-run" element={<DinoRun />} />
         <Route path="/fill-the-glass" element={<FillTheGlass />} />
         <Route path="/zig-zag" element={<ZigZag />} />
+        <Route path="/leaderboards" element={<Leaderboards />} />
       </Routes>
     </BrowserRouter>
   )

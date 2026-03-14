@@ -1,8 +1,12 @@
 import { useRef, useState, useEffect } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
-import Leaderboard from '../components/Leaderboard'
-import { useLeaderboard } from '../hooks/useLeaderboard'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { useAuth } from '../context/AuthContext'
+import { fetchTagForScore } from '../api/games'
+import { shareWithLink } from '../lib/shareScore'
 
 const GAME_DURATION = 20
 const MAX_PARTICLES = 400
@@ -13,14 +17,6 @@ function randomBetween(a, b) { return a + Math.random() * (b - a) }
 function getChaosColor(score) {
   const hue = (score * 1.2 + Date.now() / 20) % 360
   return `hsl(${hue}, ${Math.min(100, 40 + score * 0.1)}%, ${Math.max(40, 65 - score * 0.05)}%)`
-}
-
-function getTag(score) {
-  if (score > 2200) return { tag: 'DESTROYER', color: '#FF6B6B' }
-  if (score > 1500) return { tag: 'BRUISER', color: '#FF9F43' }
-  if (score > 1000)  return { tag: 'SLUGGER', color: '#FFD93D' }
-  if (score >= 500) return { tag: 'TAPPER', color: '#74C0FC' }
-  return { tag: 'TICKLED IT', color: '#aaa' }
 }
 
 const CAPTIONS = {
@@ -61,9 +57,9 @@ const CAPTIONS = {
   ],
 }
 
-function getWittyCaption(score) {
-  const { tag } = getTag(score)
+function pickCaptionForTag(tag) {
   const pool = CAPTIONS[tag]
+  if (!pool || !pool.length) return 'Nice run.'
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
@@ -110,6 +106,10 @@ function playExplosionSound(ctx) {
 export default function PixelBreaker() {
   const canvasRef = useRef(null)
   const particlesRef = useRef([])
+  const { user, authFetch } = useAuth()
+  const { submitScore } = useScoreSync({ user, authFetch })
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('pixel-breaker', { user, authFetch })
+
   const animFrameRef = useRef(null)
   const scoreRef = useRef(0)
   const comboRef = useRef(1)
@@ -117,21 +117,18 @@ export default function PixelBreaker() {
   const countdownRef = useRef(null)
   const floatersRef = useRef([])
   const audioCtxRef = useRef(null)
-  const nameRef = useRef('anonymous_user')
   const finalScoreRef = useRef(0)
   const captionRef = useRef('')
-
   const [score, setScore] = useState(0)
   const [combo, setCombo] = useState(1)
   const [timeLeft, setTimeLeft] = useState(GAME_DURATION)
   const [phase, setPhase] = useState('idle')
   const [shaking, setShaking] = useState(false)
   const [shakeAmt, setShakeAmt] = useState(0)
-  const { leaderboard, addEntry, clearLeaderboard } = useLeaderboard('pixelbreaker_leaderboard', 10)
-  const [nameInput, setNameInput] = useState('')
   const [finalScore, setFinalScore] = useState(0)
   const [shareMsg, setShareMsg] = useState('')
   const [caption, setCaption] = useState('')
+  const [resolvedTag, setResolvedTag] = useState(null)
 
   function getAudioCtx() {
     if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
@@ -142,14 +139,6 @@ export default function PixelBreaker() {
     }
     return audioCtxRef.current
   }
-
-  useEffect(() => {
-    const stored = localStorage.getItem('brainrotter_username')
-    if (stored) {
-      setNameInput(stored)
-      nameRef.current = stored
-    }
-  }, [])
 
   useEffect(() => {
     return () => {
@@ -246,6 +235,7 @@ export default function PixelBreaker() {
     setPhase('playing')
     setShareMsg('')
     setCaption('')
+    setResolvedTag(null)
 
     let t = GAME_DURATION
     countdownRef.current = setInterval(() => {
@@ -256,14 +246,21 @@ export default function PixelBreaker() {
         const s = scoreRef.current
         finalScoreRef.current = s
         setFinalScore(s)
-        const c = getWittyCaption(s)
-        captionRef.current = c
-        setCaption(c)
         setPhase('done')
         playExplosionSound(getAudioCtx())
-        const name = nameRef.current.trim() || 'anonymous_user'
-        const { tag, color } = getTag(s)
-        addEntry({ name, score: s, tag, tagColor: color })
+        const name = (user?.userName || '').trim() === '' ? 'anonymous_user' : user.userName.trim()
+        fetchTagForScore('pixel-breaker', s)
+          .then(({ tag, color }) => {
+            const c = pickCaptionForTag(tag)
+            captionRef.current = c
+            setResolvedTag({ tag, color })
+            submitScore('pixel-breaker', s, tag).then(() => refreshPb())
+          })
+          .catch(() => {
+            setCaption('Nice run.')
+            setResolvedTag({ tag: '—', color: '#888' })
+            submitScore('pixel-breaker', s, '—').then(() => refreshPb())
+          })
       }
     }, 1000)
   }
@@ -374,79 +371,19 @@ export default function PixelBreaker() {
 
   async function handleShare() {
     const s = finalScoreRef.current
-    const { tag, color } = getTag(s)
-    const c = captionRef.current
+    const tag = resolvedTag?.tag ?? '—'
+    const username = (user?.userName || '').trim() || 'anonymous'
     try {
-      const width = 480
-      const height = 260
-      const offscreen = document.createElement('canvas')
-      offscreen.width = width
-      offscreen.height = height
-      const ctx = offscreen.getContext('2d')
-
-      ctx.fillStyle = '#f5f0e8'
-      ctx.fillRect(0, 0, width, height)
-      ctx.fillStyle = '#111'
-      ctx.fillRect(0, 0, width, 64)
-      ctx.fillStyle = '#fff'
-      ctx.font = 'bold 18px Arial'
-      ctx.textAlign = 'left'
-      ctx.fillText('Pixel Breaker', 24, 30)
-      ctx.fillStyle = color
-      ctx.beginPath()
-      ctx.roundRect(width - 120, 14, 96, 28, 999)
-      ctx.fill()
-      ctx.fillStyle = '#fff'
-      ctx.font = 'bold 11px Arial'
-      ctx.textAlign = 'center'
-      ctx.fillText(tag, width - 72, 33)
-      ctx.fillStyle = '#aaa'
-      ctx.font = '12px Arial'
-      ctx.textAlign = 'left'
-      ctx.fillText('20 sec · click as fast as you can', 24, 52)
-      ctx.fillStyle = '#111'
-      ctx.font = 'bold 72px Arial'
-      ctx.textAlign = 'left'
-      ctx.fillText(s, 24, 150)
-      ctx.fillStyle = '#aaa'
-      ctx.font = 'bold 16px Arial'
-      ctx.fillText('pts', 24, 172)
-      ctx.fillStyle = '#555'
-      ctx.font = 'italic 13px Arial'
-      const words = c.split(' ')
-      let line = ''
-      let lineY = 200
-      for (const word of words) {
-        const test = line + word + ' '
-        if (ctx.measureText(test).width > width - 48 && line !== '') {
-          ctx.fillText(line.trim(), 24, lineY)
-          line = word + ' '
-          lineY += 18
-        } else {
-          line = test
-        }
-      }
-      ctx.fillText(line.trim(), 24, lineY)
-      ctx.fillStyle = '#bbb'
-      ctx.font = '11px Arial'
-      ctx.textAlign = 'center'
-      ctx.fillText('brainrot — pick something pointless to do', width / 2, height - 12)
-
-      await new Promise((resolve, reject) => {
-        offscreen.toBlob(async blob => {
-          try {
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-            resolve()
-          } catch (e) { reject(e) }
-        })
-      })
-      setShareMsg('Score image copied!')
+      const text = `Pixel Breaker | @${username} | Score: ${s} pts | Tag: ${tag}`
+      const result = await shareWithLink({ title: 'Pixel Breaker', text })
+      if (result.message) setShareMsg(result.message)
     } catch {
-      setShareMsg('Copy failed — try a different browser.')
+      setShareMsg('Share failed — try a different browser.')
     }
   }
 
-  const { tag: currentTag, color: currentTagColor } = getTag(finalScore)
+  const currentTag = resolvedTag?.tag ?? '—'
+  const currentTagColor = resolvedTag?.color ?? '#888'
 
   return (
     <>
@@ -512,21 +449,6 @@ export default function PixelBreaker() {
           box-shadow: 3px 3px 0 #111;
           transition: background 0.2s, transform 0.1s;
         }
-        .name-input {
-          font-family: 'DM Sans', sans-serif;
-          font-size: 0.85rem;
-          padding: 7px 14px;
-          border: 3px solid #111;
-          border-radius: 999px;
-          background: #f5f0e8;
-          box-shadow: 3px 3px 0 #111;
-          outline: none;
-          width: 100%;
-          text-align: center;
-          color: #111;
-          box-sizing: border-box;
-        }
-        .name-input:focus { box-shadow: 5px 5px 0 #111; }
         .name-input:disabled { opacity: 0.5; cursor: not-allowed; }
         .feedback-text {
           font-family: 'DM Sans', sans-serif;
@@ -576,37 +498,6 @@ export default function PixelBreaker() {
 
             {/* ── Col 1: Canvas ── */}
             <div className="col-play">
-
-              {/* Name input */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
-                <label style={{
-                  fontFamily: '"DM Sans", sans-serif',
-                  fontSize: '0.8rem',
-                  color: '#555',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}>
-                  Your name
-                </label>
-                <input
-                  className="name-input"
-                  type="text"
-                  value={nameInput}
-                  onChange={e => {
-                    setNameInput(e.target.value)
-                    nameRef.current = e.target.value
-                  }}
-                  onBlur={() => {
-                    const val = nameInput.trim() === '' ? 'anonymous_user' : nameInput.trim()
-                    setNameInput(val)
-                    nameRef.current = val
-                  }}
-                  maxLength={20}
-                  placeholder="anonymous_user"
-                  disabled={phase === 'playing'}
-                />
-              </div>
-
               {/* Canvas */}
               <div
                 className="canvas-wrapper"
@@ -842,9 +733,9 @@ export default function PixelBreaker() {
               )}
             </div>
 
-            {/* ── Col 3: Leaderboard ── */}
+            {/* ── Col 3: Personal best ── */}
             <div className="col-lb">
-              <Leaderboard entries={leaderboard} scoreUnit="pts" onClear={clearLeaderboard} />
+              <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
             </div>
 
           </div>

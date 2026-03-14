@@ -1,6 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
+import PersonalBestTable from '../components/PersonalBestTable'
+import { useAuth } from '../context/AuthContext'
+import { useScoreSync } from '../hooks/useScoreSync'
+import { usePersonalBest } from '../hooks/usePersonalBest'
+import { fetchTagForScore } from '../api/games'
+import { shareWithLink } from '../lib/shareScore'
 
 const TAUNT_MESSAGES = [
   { minTime: 0, msgs: [
@@ -178,6 +184,8 @@ function formatTime(seconds) {
   return `${s}s`
 }
 
+const NULLIFIED_MSG = "You left the page. That run doesn't count. Stay on the screen next time if you want it to matter."
+
 export default function DoNot() {
   const [phase, setPhase] = useState('waiting')
   const [elapsed, setElapsed] = useState(0)
@@ -185,8 +193,19 @@ export default function DoNot() {
   const [taunt, setTaunt] = useState({ msg: TAUNT_MESSAGES[0].msgs[0], intensity: 0 })
   const [clickedMsg, setClickedMsg] = useState('')
   const [shareMsg, setShareMsg] = useState('')
+  const [nullified, setNullified] = useState(false)
   const intervalRef = useRef(null)
   const lastIntensityRef = useRef(-1)
+  const elapsedRef = useRef(0)
+  const endedByVisibilityRef = useRef(false)
+
+  const { user, authFetch } = useAuth()
+  const { submitScore } = useScoreSync({ user, authFetch })
+  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('do-not', { user, authFetch })
+
+  useEffect(() => {
+    elapsedRef.current = elapsed
+  }, [elapsed])
 
   useEffect(() => {
     if (phase === 'waiting') {
@@ -205,15 +224,42 @@ export default function DoNot() {
     return () => clearInterval(intervalRef.current)
   }, [phase])
 
+  function endGame(seconds, message, { submit = true } = {}) {
+    if (phase !== 'waiting') return
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current)
+      intervalRef.current = null
+    }
+    setFinalTime(seconds)
+    setPhase('clicked')
+    setClickedMsg(message)
+    setNullified(!submit)
+    if (submit) {
+      fetchTagForScore('do-not', seconds)
+        .then(({ tag }) => submitScore('do-not', seconds, tag).then(() => refreshPb()))
+        .catch(() => submitScore('do-not', seconds, '—').then(() => refreshPb()))
+    }
+  }
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden' && phase === 'waiting' && !endedByVisibilityRef.current) {
+        endedByVisibilityRef.current = true
+        endGame(elapsedRef.current, NULLIFIED_MSG, { submit: false })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [phase])
+
   function handleClick() {
     if (phase !== 'waiting') return
-    clearInterval(intervalRef.current)
-    setFinalTime(elapsed)
-    setPhase('clicked')
-    setClickedMsg(CLICKED_MESSAGES[Math.floor(Math.random() * CLICKED_MESSAGES.length)])
+    endGame(elapsed, CLICKED_MESSAGES[Math.floor(Math.random() * CLICKED_MESSAGES.length)])
   }
 
   function handleReset() {
+    endedByVisibilityRef.current = false
+    setNullified(false)
     setPhase('waiting')
     setElapsed(0)
     setFinalTime(null)
@@ -223,123 +269,18 @@ export default function DoNot() {
     lastIntensityRef.current = -1
   }
 
-async function handleShare() {
-  if (finalTime === null) return
-  const verdict = getVerdict(finalTime)
-  try {
-    const width = 480
-    const height = 400
-    const padding = 32
-
-    const offscreen = document.createElement('canvas')
-    offscreen.width = width
-    offscreen.height = height
-    const ctx = offscreen.getContext('2d')
-
-    // Dotted background
-    ctx.fillStyle = '#f5f0e8'
-    ctx.fillRect(0, 0, width, height)
-    ctx.fillStyle = '#ccc'
-    for (let x = 12; x < width; x += 24)
-      for (let y = 12; y < height; y += 24) {
-        ctx.beginPath()
-        ctx.arc(x, y, 1, 0, Math.PI * 2)
-        ctx.fill()
-      }
-
-    // Card shadow
-    ctx.fillStyle = '#111'
-    ctx.fillRect(padding / 2 + 6, padding / 2 + 6, width - padding, height - padding)
-
-    // Card
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(padding / 2, padding / 2, width - padding, height - padding)
-    ctx.strokeStyle = '#111'
-    ctx.lineWidth = 3
-    ctx.strokeRect(padding / 2, padding / 2, width - padding, height - padding)
-
-    // "YOU CLICKED IT."
-    ctx.fillStyle = '#FF6B6B'
-    ctx.font = 'bold 28px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText('YOU CLICKED IT.', width / 2, padding / 2 + 52)
-
-    // Clicked message (italic, wrapping)
-    ctx.fillStyle = '#555'
-    ctx.font = 'italic 14px Arial'
-    ctx.textAlign = 'center'
-    const maxLineWidth = width - padding * 2
-    const words = clickedMsg.split(' ')
-    let line = ''
-    let lineY = padding / 2 + 80
-    for (const word of words) {
-      const test = line + word + ' '
-      if (ctx.measureText(test).width > maxLineWidth && line !== '') {
-        ctx.fillText(line.trim(), width / 2, lineY)
-        line = word + ' '
-        lineY += 22
-      } else {
-        line = test
-      }
+  async function handleShare() {
+    if (finalTime === null) return
+    const verdict = getVerdict(finalTime)
+    const username = (user?.userName || '').trim() || 'anonymous'
+    try {
+      const text = `Do Not | @${username} | Score: ${formatTime(finalTime)} | Tag: ${verdict.label}`
+      const result = await shareWithLink({ title: 'Do Not', text })
+      if (result.message) setShareMsg(result.message)
+    } catch {
+      setShareMsg('Share failed — try a different browser.')
     }
-    ctx.fillText(line.trim(), width / 2, lineY)
-
-    // Divider
-    const dividerY = lineY + 24
-    ctx.strokeStyle = '#eee'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.moveTo(padding, dividerY)
-    ctx.lineTo(width - padding, dividerY)
-    ctx.stroke()
-
-    // Time
-    ctx.fillStyle = '#111'
-    ctx.font = 'bold 52px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText(formatTime(finalTime), width / 2, dividerY + 70)
-
-    // Verdict pill
-    const tagW = 160
-    const tagH = 28
-    const tagX = width / 2 - tagW / 2
-    const tagY = dividerY + 80
-    ctx.fillStyle = verdict.color
-    ctx.beginPath()
-    ctx.roundRect(tagX, tagY, tagW, tagH, 999)
-    ctx.fill()
-    ctx.strokeStyle = '#111'
-    ctx.lineWidth = 2
-    ctx.stroke()
-    ctx.fillStyle = '#111'
-    ctx.font = 'bold 11px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText(verdict.label.toUpperCase(), width / 2, tagY + 19)
-
-    // Verdict message
-    ctx.fillStyle = '#FF6B6B'
-    ctx.font = 'bold 15px Arial'
-    ctx.textAlign = 'center'
-    ctx.fillText(verdict.msg.toUpperCase(), width / 2, tagY + 52)
-
-    // Footer
-    ctx.fillStyle = '#aaa'
-    ctx.font = '12px Arial'
-    ctx.fillText('dumbfun — pick something pointless to do', width / 2, height - 14)
-
-    await new Promise((resolve, reject) => {
-      offscreen.toBlob(async blob => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-          resolve()
-        } catch (e) { reject(e) }
-      })
-    })
-    setShareMsg('Score image copied!')
-  } catch {
-    setShareMsg('Copy failed — try a different browser.')
   }
-}
 
   const verdict = finalTime !== null ? getVerdict(finalTime) : null
 
@@ -362,8 +303,9 @@ async function handleShare() {
         }
         @media (min-width: 960px) {
           .game-layout { flex-direction: row; align-items: flex-start; }
-          .col-play  { flex: 0 0 calc(55% - 12px); width: calc(55% - 12px); }
-          .col-score { flex: 0 0 calc(45% - 12px); width: calc(45% - 12px); }
+          .col-play  { flex: 0 0 40%; width: 40%; }
+          .col-score { flex: 0 0 20%; width: 20%; }
+          .col-lb    { flex: 0 0 40%; width: 40%; }
         }
         .col-play {
           background: #fff;
@@ -378,6 +320,13 @@ async function handleShare() {
           box-sizing: border-box;
         }
         .col-score {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+          box-sizing: border-box;
+          padding: 4px 0;
+        }
+        .col-lb {
           display: flex;
           flex-direction: column;
           gap: 16px;
@@ -419,11 +368,15 @@ async function handleShare() {
           text-align: center;
           letter-spacing: -0.5px;
           width: 100%;
-          height: 80px;
+          min-height: 100px;
+          padding: 16px 12px;
           display: flex;
           align-items: center;
           justify-content: center;
-          overflow: hidden;
+          line-height: 1.4;
+          overflow-wrap: break-word;
+          word-wrap: break-word;
+          word-break: break-word;
           transition: all 0.3s ease;
         }
         .taunt-0 { font-size: clamp(0.9rem, 2.5vw, 1.1rem); color: #555; }
@@ -488,6 +441,22 @@ async function handleShare() {
           text-align: center;
         }
         .score-block { animation: popIn 0.35s cubic-bezier(.34,1.56,.64,1); }
+        .score-block.nullified {
+          background: #fff5f5;
+          border: 3px solid #FF6B6B;
+          border-radius: 12px;
+          padding: 16px;
+          box-shadow: 4px 4px 0 #111;
+        }
+        .nullified-headline {
+          font-family: 'Archivo Black', sans-serif;
+          font-size: clamp(0.9rem, 2.5vw, 1.1rem);
+          color: #FF6B6B;
+          text-transform: uppercase;
+          letter-spacing: 2px;
+          text-align: center;
+          margin-bottom: 8px;
+        }
         @keyframes popIn {
           from { transform: scale(0.75); opacity: 0; }
           to   { transform: scale(1);    opacity: 1; }
@@ -545,14 +514,14 @@ async function handleShare() {
                   textAlign: 'center',
                   lineHeight: 1.3,
                 }}>
-                  YOU CLICKED IT.
+                  {nullified ? 'RUN NULLIFIED.' : 'YOU CLICKED IT.'}
                 </div>
                 <div style={{
                   fontFamily: '"DM Sans", sans-serif',
                   fontSize: 'clamp(0.85rem, 2.5vw, 1rem)',
-                  color: '#555',
+                  color: nullified ? '#FF6B6B' : '#555',
                   textAlign: 'center',
-                  fontStyle: 'italic',
+                  fontStyle: nullified ? 'normal' : 'italic',
                   maxWidth: '280px',
                   lineHeight: 1.5,
                 }}>
@@ -564,18 +533,34 @@ async function handleShare() {
           </div>
 
           {/* ── Column 2: Score ── */}
-          {phase === 'clicked' && verdict && (
-            <div className="col-score">
-              <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
-                <div className="score-number">{formatTime(finalTime)}</div>
-                <span className="score-tag" style={{ background: verdict.color }}>{verdict.label}</span>
-                <div className="score-message">{verdict.msg}</div>
-                <button className="btn btn-yellow" onClick={handleReset}>Try Again</button>
-                <button className="btn btn-dark" onClick={handleShare}>Share Score</button>
-                {shareMsg && <p className="feedback-text" style={{ color: '#6BCB77' }}>{shareMsg}</p>}
+          <div className="col-score">
+            {phase === 'clicked' && (verdict || nullified) && (
+              <div className={`score-block${nullified ? ' nullified' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+                {nullified ? (
+                  <>
+                    <div className="nullified-headline">Game nullified</div>
+                    <div className="score-message" style={{ fontSize: '0.8rem', lineHeight: 1.4 }}>{clickedMsg}</div>
+                    <div className="score-number" style={{ color: '#888', fontSize: '1.5rem' }}>{formatTime(finalTime)} <span style={{ fontSize: '0.6rem', fontWeight: 400 }}>(not saved)</span></div>
+                    <button className="btn btn-yellow" onClick={handleReset}>Try Again</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="score-number">{formatTime(finalTime)}</div>
+                    <span className="score-tag" style={{ background: verdict.color }}>{verdict.label}</span>
+                    <div className="score-message">{verdict.msg}</div>
+                    <button className="btn btn-yellow" onClick={handleReset}>Try Again</button>
+                    <button className="btn btn-dark" onClick={handleShare}>Share Score</button>
+                    {shareMsg && <p className="feedback-text" style={{ color: '#6BCB77' }}>{shareMsg}</p>}
+                  </>
+                )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          {/* ── Column 3: Personal best ── */}
+          <div className="col-lb">
+            <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 's'} loading={pbLoading} />
+          </div>
 
         </div>
         <Footer />

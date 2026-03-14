@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from datetime import datetime, timezone
 from db.models.user import User
 import uuid
@@ -70,6 +70,15 @@ class UserRepository:
     async def get_by_username(self, username: str) -> User | None:
         result = await self.session.execute(
             select(User).where(User.userName == username)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_username_insensitive(self, username: str) -> User | None:
+        """Find user by userName (case-insensitive). Used for uniqueness checks."""
+        if not username:
+            return None
+        result = await self.session.execute(
+            select(User).where(func.lower(User.userName) == username.lower())
         )
         return result.scalar_one_or_none()
 
