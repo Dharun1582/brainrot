@@ -1,0 +1,4 @@
+from db.repositories.user_repo import UserRepository
+from db.repositories.game_repo import GameRepository
+from db.repositories.personal_best_repo import PersonalBestRepository
+from db.repositories.leaderboard_repo import LeaderboardRepository

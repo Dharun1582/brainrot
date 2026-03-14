@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+slowapi
+supabase
+python-dotenv
+sqlalchemy
+asyncpg
+greenlet
+pyjwt
+passlib[bcrypt]
+google-auth
+psycopg2-binary
+email-validator

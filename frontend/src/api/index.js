@@ -1,0 +1,32 @@
+const BASE_URL = import.meta.env.VITE_API_URL ?? ''
+
+export async function fetchSayNo() {
+  const res = await fetch(`${BASE_URL}/say-no/`)
+
+  if (res.status === 429) {
+    const data = await res.json()
+    throw new Error(data.error)
+  }
+
+  if (!res.ok) {
+    throw new Error('Something went wrong. Try again.')
+  }
+
+  return res.json() // { reason: "..." }
+}
+
+
+export async function fetchSomethingToPonder() {
+  const res = await fetch(`${BASE_URL}/something-to-ponder/`)
+
+  if (res.status === 429) {
+    const data = await res.json()
+    throw new Error(data.error)
+  }
+
+  if (!res.ok) {
+    throw new Error('Could not fetch thought.')
+  }
+
+  return res.json() // { thought: "..." }
+}

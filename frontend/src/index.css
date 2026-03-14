@@ -1,0 +1,31 @@
+@import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=DM+Sans:wght@400;500&display=swap');
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: #f5f0e8;
+  background-image: radial-gradient(#ccc 1px, transparent 1px);
+  background-size: 24px 24px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.page-layout {
+  width: 100%;
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 60px) clamp(24px, 4vw, 48px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+
+@media (min-width: 960px) {
+  .page-layout {
+    max-width: 80%;
+  }
+}
