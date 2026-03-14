@@ -3,8 +3,6 @@ from sqlalchemy import select, delete
 from db.models.personal_best import PersonalBest
 import uuid
 
-TOP_N = 3
-
 
 class PersonalBestRepository:
 
@@ -13,24 +11,20 @@ class PersonalBestRepository:
 
     async def get_by_user_and_game(
         self, user_id: uuid.UUID, game_id: uuid.UUID
-    ) -> list[PersonalBest]:
-        """Top 3 for this user/game, ordered by score descending."""
+    ) -> PersonalBest | None:
+        """The single row for this user/game (their best score), or None."""
         result = await self.session.execute(
-            select(PersonalBest)
-            .where(
+            select(PersonalBest).where(
                 PersonalBest.userId == user_id,
                 PersonalBest.gameId == game_id,
             )
-            .order_by(PersonalBest.score.desc())
         )
-        return list(result.scalars().all())
+        return result.scalar_one_or_none()
 
     async def get_by_user(self, user_id: uuid.UUID) -> list[PersonalBest]:
-        """All personal best entries for a user, by game then score desc."""
+        """All personal best rows for a user (one per game)."""
         result = await self.session.execute(
-            select(PersonalBest)
-            .where(PersonalBest.userId == user_id)
-            .order_by(PersonalBest.gameId, PersonalBest.score.desc())
+            select(PersonalBest).where(PersonalBest.userId == user_id)
         )
         return list(result.scalars().all())
 
@@ -42,56 +36,41 @@ class PersonalBestRepository:
         tag: str,
     ) -> PersonalBest | None:
         """
-        If score is in top 3 for this user/game: insert and drop any excess (keep top 3 by score).
-        Otherwise return None. No rank column; order by score when reading.
+        If there is no row: insert. If there is a row: update only if new score is higher.
+        Returns the row if updated/inserted, None if score did not beat current best.
         """
         result = await self.session.execute(
-            select(PersonalBest)
-            .where(
+            select(PersonalBest).where(
                 PersonalBest.userId == user_id,
                 PersonalBest.gameId == game_id,
-            )
-            .order_by(PersonalBest.score.desc())
-            .with_for_update()
+            ).with_for_update()
         )
-        entries = list(result.scalars().all())
+        row = result.scalar_one_or_none()
 
-        if len(entries) >= TOP_N and score <= entries[-1].score:
+        if row is None:
+            try:
+                row = PersonalBest(userId=user_id, gameId=game_id, score=score, tag=tag)
+                self.session.add(row)
+                await self.session.commit()
+                await self.session.refresh(row)
+                return row
+            except Exception as e:
+                await self.session.rollback()
+                raise RuntimeError(f"Failed to submit personal best: {e}") from e
+
+        if score <= row.score:
+            await self.session.rollback()
             return None
 
         try:
-            new_entry = PersonalBest(
-                userId=user_id,
-                gameId=game_id,
-                score=score,
-                tag=tag,
-            )
-            self.session.add(new_entry)
-            await self.session.flush()
-
-            # Keep only top TOP_N by score
-            result = await self.session.execute(
-                select(PersonalBest.id)
-                .where(
-                    PersonalBest.userId == user_id,
-                    PersonalBest.gameId == game_id,
-                )
-                .order_by(PersonalBest.score.desc())
-                .limit(TOP_N)
-            )
-            keep_ids = [r[0] for r in result.all()]
-            await self.session.execute(
-                delete(PersonalBest).where(
-                    PersonalBest.userId == user_id,
-                    PersonalBest.gameId == game_id,
-                    ~PersonalBest.id.in_(keep_ids),
-                )
-            )
-
+            row.score = score
+            row.tag = tag
+            # achievedAt: update to now when they beat their best
+            from datetime import datetime, timezone
+            row.achievedAt = datetime.now(timezone.utc)
             await self.session.commit()
-            await self.session.refresh(new_entry)
-            return new_entry
-
+            await self.session.refresh(row)
+            return row
         except Exception as e:
             await self.session.rollback()
             raise RuntimeError(f"Failed to submit personal best: {e}") from e
@@ -99,30 +78,25 @@ class PersonalBestRepository:
     async def delete_entry(
         self, user_id: uuid.UUID, game_id: uuid.UUID, rank: int
     ) -> None:
-        """Delete the entry at 1-based position (1 = best score). No re-rank."""
+        """Delete the personal best for this user/game (rank ignored; only one row)."""
         result = await self.session.execute(
-            select(PersonalBest)
-            .where(
+            select(PersonalBest).where(
                 PersonalBest.userId == user_id,
                 PersonalBest.gameId == game_id,
             )
-            .order_by(PersonalBest.score.desc())
         )
-        entries = list(result.scalars().all())
-        if rank < 1 or rank > len(entries):
+        row = result.scalar_one_or_none()
+        if not row:
             raise LookupError(
-                f"Personal best rank {rank} not found for user {user_id} in game {game_id}"
+                f"Personal best not found for user {user_id} in game {game_id}"
             )
-        entry = entries[rank - 1]
-        await self.session.delete(entry)
+        await self.session.delete(row)
         await self.session.commit()
 
     async def clear_by_user(self, user_id: uuid.UUID) -> None:
-        """Clear all personal best entries for a user."""
+        """Delete all personal best rows for a user."""
         try:
-            await self.session.execute(
-                delete(PersonalBest).where(PersonalBest.userId == user_id)
-            )
+            await self.session.execute(delete(PersonalBest).where(PersonalBest.userId == user_id))
             await self.session.commit()
         except Exception as e:
             await self.session.rollback()

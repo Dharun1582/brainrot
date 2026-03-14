@@ -1,14 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 
 /**
- * Fetches the current user's top 3 personal best entries for a game.
- * Only shows loading on initial fetch; background refresh keeps previous data visible to avoid UI flash.
+ * Fetches the current user's single personal best for a game.
  * @param {string} gameName - e.g. 'draw-perfect-circle', 'dino-run'
  * @param {{ user: { id: string } | null, authFetch: (url: string, opts?: RequestInit) => Promise<Response> }}
- * @returns {{ entries: Array<{ rank: number, score: number, tag: string, tagColor: string }>, scoreUnit: string, loading: boolean, error: string | null, refresh: () => Promise<void> }}
+ * @returns {{ entry: { score: number, tag: string, tagColor: string, achievedAt?: string } | null, scoreUnit: string, loading: boolean, error: string | null, refresh: () => Promise<void> }}
  */
 export function usePersonalBest(gameName, { user, authFetch }) {
-  const [entries, setEntries] = useState([])
+  const [entry, setEntry] = useState(null)
   const [scoreUnit, setScoreUnit] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -16,28 +15,27 @@ export function usePersonalBest(gameName, { user, authFetch }) {
 
   const fetchPb = useCallback(async () => {
     if (!user?.id || !authFetch || !gameName) {
-      setEntries([])
+      setEntry(null)
       setScoreUnit('')
       setLoading(false)
       initialLoadDone.current = true
       return
     }
-    // Only show loading on first load; background refresh keeps current table visible
     if (!initialLoadDone.current) setLoading(true)
     setError(null)
     try {
       const res = await authFetch(`/scores/personal-best/${encodeURIComponent(gameName)}`)
       if (!res.ok) {
-        setEntries([])
+        setEntry(null)
         setScoreUnit('')
         return
       }
       const data = await res.json()
-      setEntries(data.entries ?? [])
+      setEntry(data.entry ?? null)
       setScoreUnit(data.scoreUnit ?? '')
     } catch (e) {
       setError(e?.message ?? 'Failed to load personal best')
-      setEntries([])
+      setEntry(null)
       setScoreUnit('')
     } finally {
       setLoading(false)
@@ -50,5 +48,5 @@ export function usePersonalBest(gameName, { user, authFetch }) {
     fetchPb()
   }, [fetchPb])
 
-  return { entries, scoreUnit, loading, error, refresh: fetchPb }
+  return { entry, scoreUnit, loading, error, refresh: fetchPb }
 }

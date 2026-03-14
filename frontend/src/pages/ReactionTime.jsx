@@ -22,7 +22,7 @@ export default function ReactionTime() {
     const [currentTime, setCurrentTime] = useState(null)
     const [earlyClick, setEarlyClick] = useState(false)
     const [shareMsg, setShareMsg] = useState('')
-    const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('reaction-time', { user, authFetch })
+    const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('reaction-time', { user, authFetch })
     const timerRef = useRef(null)
     const startRef = useRef(null)
     const [resolvedVerdict, setResolvedVerdict] = useState(null)
@@ -291,9 +291,9 @@ export default function ReactionTime() {
 
                     </div>
 
-                    {/* ── Column 2: Score ── */}
-                    {phase === 'done' && (
-                        <div className="col-score">
+                    {/* ── Column 2: Score (always in DOM so layout matches other games) ── */}
+                    <div className="col-score">
+                        {phase === 'done' && (
                             <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                 <div className="score-number">
                                     {avg > 9999 ? '>9999ms' : avg >= EARLY_PENALTY ? '>999ms' : `${avg}ms`}
@@ -323,12 +323,12 @@ export default function ReactionTime() {
                                 <button className="btn btn-dark" onClick={handleShare}>Share Score</button>
                                 {shareMsg && <p className="feedback-text" style={{ color: '#6BCB77' }}>{shareMsg}</p>}
                             </div>
-                        </div>
-                    )}
+                        )}
+                    </div>
 
                     {/* ── Column 3: Personal best ── */}
                     <div className="col-lb">
-                        <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'ms'} loading={pbLoading} />
+                        <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || 'ms'} loading={pbLoading} />
                     </div>
 
                 </div>

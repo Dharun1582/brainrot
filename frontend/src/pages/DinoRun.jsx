@@ -107,7 +107,7 @@ function playDinoJumpSound(audioCtx) {
 export default function DinoRun() {
   const auth = useAuth()
   const { submitScore } = useScoreSync(auth)
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('dino-run', auth)
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('dino-run', auth)
 
   const canvasRef = useRef(null)
   const animFrameRef = useRef(null)
@@ -699,7 +699,7 @@ export default function DinoRun() {
             </div>
 
             <div className="col-lb">
-              <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
+              <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
             </div>
 
           </div>

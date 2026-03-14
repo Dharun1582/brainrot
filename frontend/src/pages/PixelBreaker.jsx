@@ -8,7 +8,8 @@ import { useAuth } from '../context/AuthContext'
 import { fetchTagForScore } from '../api/games'
 import { shareWithLink } from '../lib/shareScore'
 
-const GAME_DURATION = 20
+const GAME_DURATION = 10
+const COOLDOWN_AFTER_GAME = 2
 const MAX_PARTICLES = 400
 const COMBO_WINDOW = 800
 
@@ -108,7 +109,7 @@ export default function PixelBreaker() {
   const particlesRef = useRef([])
   const { user, authFetch } = useAuth()
   const { submitScore } = useScoreSync({ user, authFetch })
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('pixel-breaker', { user, authFetch })
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('pixel-breaker', { user, authFetch })
 
   const animFrameRef = useRef(null)
   const scoreRef = useRef(0)
@@ -129,6 +130,8 @@ export default function PixelBreaker() {
   const [shareMsg, setShareMsg] = useState('')
   const [caption, setCaption] = useState('')
   const [resolvedTag, setResolvedTag] = useState(null)
+  const [cooldownRemaining, setCooldownRemaining] = useState(0)
+  const cooldownTimerRef = useRef(null)
 
   function getAudioCtx() {
     if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
@@ -144,6 +147,7 @@ export default function PixelBreaker() {
     return () => {
       if (audioCtxRef.current) audioCtxRef.current.close()
       if (countdownRef.current) clearInterval(countdownRef.current)
+      if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current)
     }
   }, [])
 
@@ -225,6 +229,7 @@ export default function PixelBreaker() {
   }, [])
 
   function startGame() {
+    if (cooldownRemaining > 0) return
     scoreRef.current = 0
     comboRef.current = 1
     particlesRef.current = []
@@ -236,6 +241,11 @@ export default function PixelBreaker() {
     setShareMsg('')
     setCaption('')
     setResolvedTag(null)
+    setCooldownRemaining(0)
+    if (cooldownTimerRef.current) {
+      clearInterval(cooldownTimerRef.current)
+      cooldownTimerRef.current = null
+    }
 
     let t = GAME_DURATION
     countdownRef.current = setInterval(() => {
@@ -247,6 +257,18 @@ export default function PixelBreaker() {
         finalScoreRef.current = s
         setFinalScore(s)
         setPhase('done')
+        setCooldownRemaining(COOLDOWN_AFTER_GAME)
+        if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current)
+        cooldownTimerRef.current = setInterval(() => {
+          setCooldownRemaining((prev) => {
+            if (prev <= 1) {
+              clearInterval(cooldownTimerRef.current)
+              cooldownTimerRef.current = null
+              return 0
+            }
+            return prev - 1
+          })
+        }, 1000)
         playExplosionSound(getAudioCtx())
         const name = (user?.userName || '').trim() === '' ? 'anonymous_user' : user.userName.trim()
         fetchTagForScore('pixel-breaker', s)
@@ -550,7 +572,7 @@ export default function PixelBreaker() {
                           lineHeight: 1.5,
                           maxWidth: '280px',
                         }}>
-                          Rapid clicks build your combo multiplier. You have 20 seconds.
+                          Rapid clicks build your combo multiplier. You have 10 seconds.
                         </div>
                         <button
                           className="btn btn-red"
@@ -602,10 +624,11 @@ export default function PixelBreaker() {
                         </div>
                         <button
                           className="btn btn-red"
-                          style={{ width: 'auto', padding: '14px 40px', fontSize: '1.1rem' }}
+                          style={{ width: 'auto', padding: '14px 40px', fontSize: '1.1rem', opacity: cooldownRemaining > 0 ? 0.7 : 1, cursor: cooldownRemaining > 0 ? 'not-allowed' : 'pointer' }}
                           onClick={startGame}
+                          disabled={cooldownRemaining > 0}
                         >
-                          💥 Play Again
+                          {cooldownRemaining > 0 ? `Play again in ${cooldownRemaining}s` : '💥 Play Again'}
                         </button>
                       </>
                     )}
@@ -735,7 +758,7 @@ export default function PixelBreaker() {
 
             {/* ── Col 3: Personal best ── */}
             <div className="col-lb">
-              <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
+              <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || 'pts'} loading={pbLoading} />
             </div>
 
           </div>

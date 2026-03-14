@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import { NewPBProvider } from './context/NewPBContext'
 import AuthPage from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
 import DrawPerfectCircle from './pages/DrawPerfectCircle'
@@ -61,7 +62,9 @@ export default function App() {
   return (
     <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
       <AuthProvider>
-        <AppRoutes />
+        <NewPBProvider>
+          <AppRoutes />
+        </NewPBProvider>
       </AuthProvider>
     </GoogleOAuthProvider>
   )

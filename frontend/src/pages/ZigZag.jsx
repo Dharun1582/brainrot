@@ -35,7 +35,7 @@ function playClickSound(audioCtx) {
 export default function ZigZag() {
   const { user, authFetch } = useAuth()
   const { submitScore } = useScoreSync({ user, authFetch })
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('zig-zag', { user, authFetch })
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('zig-zag', { user, authFetch })
   const [score, setScore] = useState(0)
   const [gameState, setGameState] = useState('idle')
   const [countdown, setCountdown] = useState(null)
@@ -344,7 +344,7 @@ export default function ZigZag() {
           </div>
         </div>
         <div className="col-lb">
-          <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || ''} loading={pbLoading} />
+          <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || ''} loading={pbLoading} />
         </div>
       </div>
       <Footer />
