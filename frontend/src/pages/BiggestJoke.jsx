@@ -129,7 +129,7 @@ const ROAST_POOL = [
   ],
 ]
 
-const DELAYS = [0, 1500, 3000, 4500, 6500, 8000, 9500, 11000, 12500, 14000, 15500, 17000, 18500]
+const DELAYS = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000]
 
 function getRandomRoasts() {
   return ROAST_POOL.map((pool, i) => ({
@@ -454,11 +454,11 @@ function handleTouchEnd(e) {
 
               {visibleRoasts.length === roastsRef.current.length && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '12px', marginTop: '16px' }}>
-                  <button className="btn btn-yellow" onClick={handleReset}>
-                    I deserved that. Again.
-                  </button>
-                  <button type="button" className="btn" onClick={handleShare} style={{ background: '#fff', color: '#111' }}>
+                  <button type="button" className="btn btn-yellow" onClick={handleShare}>
                     Share with someone who deserves it
+                  </button>
+                  <button className="btn" onClick={handleReset} style={{ background: '#fff', color: '#111' }}>
+                    I deserved that. Again.
                   </button>
                   {shareMsg && <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.9rem', color: '#6BCB77', width: '100%', textAlign: 'center' }}>{shareMsg}</span>}
                 </div>

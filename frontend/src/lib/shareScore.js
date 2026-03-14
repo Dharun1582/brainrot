@@ -17,7 +17,7 @@ export async function shareWithLink({ title, text }) {
     try {
       await navigator.share({
         title,
-        text: fullText,
+        text,
         url: shareUrl,
       })
       return { success: true, message: 'Shared!' }
