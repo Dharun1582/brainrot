@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import PageCard from '../components/PageCard'
+import Footer from '../components/Footer'
 import { fetchSomethingToPonder } from '../api/index.js'
 import { useAuth } from '../context/AuthContext'
+import { shareWithLink } from '../lib/shareScore'
 
 /** Turn game name (kebab-case) into title (Title Case). */
 function nameToTitle(name) {
@@ -26,8 +28,19 @@ export default function Dashboard() {
   const [editName, setEditName] = useState('')
   const [editError, setEditError] = useState('')
   const [editBusy, setEditBusy] = useState(false)
+  const [inviteMsg, setInviteMsg] = useState('')
 
   const username = user?.userName || ''
+
+  const INVITE_TEXT = 'Wasting time has never been this good. Join me on Brainrot 🥀'
+  async function handleInvite() {
+    setInviteMsg('')
+    const result = await shareWithLink({ title: 'Join Brainrot', text: INVITE_TEXT })
+    if (result.message) {
+      setInviteMsg(result.message)
+      setTimeout(() => setInviteMsg(''), 2500)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -245,6 +258,7 @@ export default function Dashboard() {
           position: absolute;
           top: calc(100% + 8px);
           right: 0;
+          z-index: 1000;
           background: #fff;
           border: 3px solid #111;
           border-radius: 12px;
@@ -399,9 +413,9 @@ export default function Dashboard() {
         .username-modal-btn.secondary { background: #fff; }
       `}</style>
 
-      {/* Header: full-width top row (badge left, hamburger right); then title/description left, nav+thought right */}
-      <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflowX: 'hidden' }}>
-        <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0 }}>
+      {/* Header: no overflow so username dropdown is not clipped */}
+      <div style={{ width: '100%', maxWidth: '100vw', padding: 'clamp(12px, 3vw, 20px) clamp(16px, 4vw, 48px)', overflow: 'visible' }}>
+        <div style={{ maxWidth: '1100px', margin: '0 auto', minWidth: 0, overflow: 'visible' }}>
           {/* One line: "time wasters" left, hamburger right (same row on mobile) */}
           <div className="header-top-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '10px' }}>
             <span style={{ background: '#FF6B6B', color: '#fff', fontFamily: '"Archivo Black", sans-serif', fontSize: '0.7rem', letterSpacing: '2.5px', padding: '4px 12px', borderRadius: '999px', border: '2px solid #111', textTransform: 'uppercase' }}>
@@ -438,6 +452,10 @@ export default function Dashboard() {
                     </button>
                     {showDropdown && (
                       <div className="user-menu-dropdown">
+                        <button type="button" className="dropdown-item" onClick={() => { handleInvite(); setShowDropdown(false); }}>
+                          <span>📨</span>
+                          <span>Invite friends</span>
+                        </button>
                         <button className="dropdown-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowDropdown(false); }}>
                           <span>✏️</span>
                           <span>Edit Username</span>
@@ -450,14 +468,17 @@ export default function Dashboard() {
                       </div>
                     )}
                   </div>
+                  {inviteMsg && <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.8rem', color: '#6BCB77', alignSelf: 'center' }}>{inviteMsg}</span>}
                 </div>
               {showMobileMenu && (
                 <>
                   <div className="mobile-menu-overlay" onClick={() => setShowMobileMenu(false)} aria-hidden />
                   <div className="mobile-menu-panel">
                     <Link to="/leaderboards" className="mobile-menu-item" onClick={() => setShowMobileMenu(false)}>🏆 Leaderboards</Link>
+                    <button type="button" className="mobile-menu-item" onClick={() => { handleInvite(); setShowMobileMenu(false); }}>📨 Invite friends</button>
                     <button type="button" className="mobile-menu-item" onClick={() => { setEditName(username); setEditError(''); setShowUsernameEdit(true); setShowMobileMenu(false); }}>✏️ Edit Username</button>
                     <button type="button" className="mobile-menu-item" onClick={() => { logout(); setShowMobileMenu(false); }}>🚪 Logout</button>
+                    {inviteMsg && <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.85rem', color: '#6BCB77', margin: '8px 0 0', padding: '0 16px' }}>{inviteMsg}</p>}
                   </div>
                 </>
               )}
