@@ -45,7 +45,7 @@ function getRoundMsg(acc) {
 export default function FillTheGlass() {
   const { user, authFetch } = useAuth()
   const { submitScore } = useScoreSync({ user, authFetch })
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('fill-the-glass', { user, authFetch })
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('fill-the-glass', { user, authFetch })
   const [round, setRound] = useState(0)
   const [fillPercent, setFillPercent] = useState(0)
   const [pouring, setPouring] = useState(false)
@@ -732,7 +732,7 @@ export default function FillTheGlass() {
 
           {/* ── Col 3: Personal best ── */}
           <div className="col-lb">
-            <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
+            <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
           </div>
 
         </div>

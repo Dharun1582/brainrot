@@ -23,7 +23,7 @@ class SubmitScoreResponse(BaseModel):
 
 class ThresholdsResponse(BaseModel):
     leaderboard: dict[str, Optional[int]]  # gameName -> 10th place score or None
-    personalBest: dict[str, Optional[int]]  # gameName -> 3rd place score or None
+    personalBest: dict[str, Optional[int]]  # gameName -> current best score or None
 
 
 class LeaderboardEntryResponse(BaseModel):
@@ -42,7 +42,6 @@ class LeaderboardResponse(BaseModel):
 
 
 class PersonalBestEntryResponse(BaseModel):
-    rank: int
     score: int
     tag: str
     tagColor: str
@@ -52,4 +51,4 @@ class PersonalBestEntryResponse(BaseModel):
 class PersonalBestResponse(BaseModel):
     gameName: str
     scoreUnit: str
-    entries: list[PersonalBestEntryResponse]
+    entry: Optional[PersonalBestEntryResponse] = None  # single best score, or None

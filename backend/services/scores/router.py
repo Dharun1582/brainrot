@@ -47,7 +47,7 @@ async def get_thresholds(
     db=Depends(get_db),
 ):
     """
-    Returns the lowest qualifying scores for leaderboard (10th) and personal best (3rd)
+    Returns the lowest qualifying scores for leaderboard (10th) and personal best (current best)
     per game, so the client can avoid calling submit when the new score cannot qualify.
     """
     lb_repo = LeaderboardRepository(db)
@@ -62,9 +62,9 @@ async def get_thresholds(
         # Leaderboard: 10th place score (or None if fewer than 10)
         lb_entries = await lb_repo.get_by_game(game_id)
         lb_thresholds[game_name] = lb_entries[-1].score if len(lb_entries) >= 10 else None
-        # Personal best: 3rd place score (or None if fewer than 3)
-        pb_entries = await pb_repo.get_by_user_and_game(user_id, game_id)
-        pb_thresholds[game_name] = pb_entries[-1].score if len(pb_entries) >= 3 else None
+        # Personal best: current best score (or None)
+        pb_row = await pb_repo.get_by_user_and_game(user_id, game_id)
+        pb_thresholds[game_name] = pb_row.score if pb_row else None
 
     return ThresholdsResponse(leaderboard=lb_thresholds, personalBest=pb_thresholds)
 
@@ -77,7 +77,7 @@ async def submit_score(
     db=Depends(get_db),
 ):
     """
-    Submits a score to both personal best (top 3 per user per game) and
+    Submits a score to both personal best (single best per user per game) and
     leaderboard (global top 10 per game). Returns whether each was updated
     and the new lowest qualifying score for each.
     """
@@ -98,9 +98,9 @@ async def submit_score(
 
     # New thresholds for this game (so client can update cache)
     lb_entries = await lb_repo.get_by_game(game_id)
-    pb_entries = await pb_repo.get_by_user_and_game(user_id, game_id)
+    pb_row = await pb_repo.get_by_user_and_game(user_id, game_id)
     new_lb_lowest = lb_entries[-1].score if len(lb_entries) >= 10 else None
-    new_pb_lowest = pb_entries[-1].score if len(pb_entries) >= 3 else None
+    new_pb_lowest = pb_row.score if pb_row else None
 
     return SubmitScoreResponse(
         personalBest=GameThreshold(updated=pb_updated, lowestScore=new_pb_lowest),
@@ -152,30 +152,27 @@ async def get_personal_best(
     cache: GamesCache = Depends(get_games_cache),
     db=Depends(get_db),
 ):
-    """Returns current user's top 3 personal best entries for a game."""
+    """Returns current user's single personal best for a game, or null if none."""
     game_data = cache.get(game_name)
     if not game_data:
         raise HTTPException(status_code=404, detail="Game not found")
     game_id = uuid.UUID(game_data["id"])
     score_unit = game_data.get("scoreUnit") or "points"
     pb_repo = PersonalBestRepository(db)
-    entries = await pb_repo.get_by_user_and_game(current_user.id, game_id)
-    out = []
-    for i, e in enumerate(entries):
-        display_score = score_to_display(game_name, e.score)
+    row = await pb_repo.get_by_user_and_game(current_user.id, game_id)
+    entry = None
+    if row:
+        display_score = score_to_display(game_name, row.score)
         resolved = cache.resolve_tag(game_name, float(display_score))
         tag_color = (resolved or {}).get("color", "#888")
-        out.append(
-            PersonalBestEntryResponse(
-                rank=i + 1,
-                score=display_score,
-                tag=e.tag or "—",
-                tagColor=tag_color,
-                achievedAt=e.achievedAt.isoformat() if e.achievedAt else None,
-            )
+        entry = PersonalBestEntryResponse(
+            score=display_score,
+            tag=row.tag or "—",
+            tagColor=tag_color,
+            achievedAt=row.achievedAt.isoformat() if row.achievedAt else None,
         )
     return PersonalBestResponse(
         gameName=game_name,
         scoreUnit=score_unit,
-        entries=out,
+        entry=entry,
     )

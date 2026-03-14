@@ -201,7 +201,7 @@ export default function DoNot() {
 
   const { user, authFetch } = useAuth()
   const { submitScore } = useScoreSync({ user, authFetch })
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('do-not', { user, authFetch })
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('do-not', { user, authFetch })
 
   useEffect(() => {
     elapsedRef.current = elapsed
@@ -559,7 +559,7 @@ export default function DoNot() {
 
           {/* ── Column 3: Personal best ── */}
           <div className="col-lb">
-            <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || 's'} loading={pbLoading} />
+            <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || 's'} loading={pbLoading} />
           </div>
 
         </div>

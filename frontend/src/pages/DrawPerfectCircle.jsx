@@ -142,7 +142,7 @@ export default function DrawPerfectCircle() {
   const [score, setScore] = useState(null)
   const [message, setMessage] = useState('')
   const [shareMsg, setShareMsg] = useState('')
-  const { entries: pbEntries, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('draw-perfect-circle', { user, authFetch })
+  const { entry: pbEntry, scoreUnit: pbScoreUnit, loading: pbLoading, refresh: refreshPb } = usePersonalBest('draw-perfect-circle', { user, authFetch })
   const [everDrawn, setEverDrawn] = useState(false)
 
   const startAngleRef = useRef(null)
@@ -535,10 +535,10 @@ export default function DrawPerfectCircle() {
             </div>
           </div>
 
-          {/* ── Column 2: Score ── */}
-          {everDrawn && (
-            <div className="col-score">
-              {score === -1 ? (
+          {/* ── Column 2: Score (always in DOM so layout matches other games) ── */}
+          <div className="col-score">
+            {everDrawn && (
+              score === -1 ? (
                 <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div className="score-error">{message}</div>
                   <button className="btn btn-yellow" onClick={handleReset}>Try Again</button>
@@ -551,12 +551,12 @@ export default function DrawPerfectCircle() {
                   <button className="btn btn-dark" onClick={handleShare}>Share</button>
                   {shareMsg && <p className="feedback-text" style={{ color: '#6BCB77' }}>{shareMsg}</p>}
                 </div>
-              ) : null}
-            </div>
-          )}
+              ) : null
+            )}
+          </div>
 
         <div className="col-lb">
-          <PersonalBestTable entries={pbEntries} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
+          <PersonalBestTable entry={pbEntry} scoreUnit={pbScoreUnit || '%'} loading={pbLoading} />
         </div>
 
         </div>

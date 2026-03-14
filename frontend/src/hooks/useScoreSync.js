@@ -7,6 +7,7 @@ import {
   mightQualify,
   scoreForSubmit,
 } from '../lib/scoreCache'
+import { useNewPB } from '../context/NewPBContext'
 
 /**
  * Hook to sync scores to the backend (personal best + leaderboard) with cache.
@@ -18,6 +19,7 @@ import {
  */
 export function useScoreSync({ user, authFetch }) {
   const initialFetchDone = useRef(false)
+  const { showNewPB } = useNewPB() || {}
 
   const fetchThresholds = useCallback(async () => {
     if (!user?.id || !authFetch) return
@@ -69,6 +71,7 @@ export function useScoreSync({ user, authFetch }) {
         if (!res.ok) return
         const result = await res.json()
         updateThresholdsForGame(user.id, gameName, result)
+        if (result?.personalBest?.updated) showNewPB?.()
       } catch {
         // ignore
       }
