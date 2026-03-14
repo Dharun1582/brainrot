@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
+import { shareWithLink } from '../lib/shareScore'
 
 const BUTTON_TAUNTS = [
   "you sure?",
@@ -137,11 +138,14 @@ function getRandomRoasts() {
   }))
 }
 
+const SHARE_TEXT = "I found out what the biggest joke of the century is. You have to see this. (You really do.)"
+
 export default function BiggestJoke() {
   const [phase, setPhase] = useState('pre')
   const [btnTaunt, setBtnTaunt] = useState(BUTTON_TAUNTS[0])
   const [btnPos, setBtnPos] = useState({ x: 0, y: 0 })
   const [visibleRoasts, setVisibleRoasts] = useState([])
+  const [shareMsg, setShareMsg] = useState('')
   const containerRef = useRef(null)
   const btnRef = useRef(null)
   const tauntIntervalRef = useRef(null)
@@ -293,6 +297,16 @@ function handleTouchEnd(e) {
     posInitialized.current = false
   }
 
+  async function handleShare() {
+    try {
+      const result = await shareWithLink({ title: 'Share with someone who deserves it', text: SHARE_TEXT })
+      if (result.message) setShareMsg(result.message)
+      else setShareMsg('')
+    } catch {
+      setShareMsg('Share failed — try a different browser.')
+    }
+  }
+
   return (
     <>
       <style>{`
@@ -439,13 +453,15 @@ function handleTouchEnd(e) {
               ))}
 
               {visibleRoasts.length === roastsRef.current.length && (
-                <button
-                  className="btn btn-yellow"
-                  onClick={handleReset}
-                  style={{ marginTop: '16px' }}
-                >
-                  I deserved that. Again.
-                </button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '12px', marginTop: '16px' }}>
+                  <button className="btn btn-yellow" onClick={handleReset}>
+                    I deserved that. Again.
+                  </button>
+                  <button type="button" className="btn" onClick={handleShare} style={{ background: '#fff', color: '#111' }}>
+                    Share with someone who deserves it
+                  </button>
+                  {shareMsg && <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: '0.9rem', color: '#6BCB77', width: '100%', textAlign: 'center' }}>{shareMsg}</span>}
+                </div>
               )}
             </div>
           )}
