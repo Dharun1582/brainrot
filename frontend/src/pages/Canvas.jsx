@@ -25,11 +25,19 @@ function sanitizeFilename(name) {
   return s || 'canvas'
 }
 
+/** Normalize mouse or touch event to clientX/clientY (for canvas/overlay coordinate math). */
+function getEventClientPos(e) {
+  if (e.touches?.length) return { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY }
+  if (e.changedTouches?.length) return { clientX: e.changedTouches[0].clientX, clientY: e.changedTouches[0].clientY }
+  return { clientX: e.clientX, clientY: e.clientY }
+}
+
 function getPoint(canvas, e) {
+  const pos = getEventClientPos(e)
   const r = canvas.getBoundingClientRect()
   const scaleX = canvas.width / r.width
   const scaleY = canvas.height / r.height
-  return { x: (e.clientX - r.left) * scaleX, y: (e.clientY - r.top) * scaleY }
+  return { x: (pos.clientX - r.left) * scaleX, y: (pos.clientY - r.top) * scaleY }
 }
 
 function getShapeBounds(shape) {
@@ -444,6 +452,7 @@ export default function Canvas() {
   }
 
   function handleDown(e) {
+    if (e.touches?.length) e.preventDefault()
     if (floatingImage) commitFloatingImage()
     const canvas = canvasRef.current
     if (!canvas || !ready) return
@@ -515,6 +524,7 @@ export default function Canvas() {
   }
 
   function handleMove(e) {
+    if (e.touches?.length) e.preventDefault()
     const canvas = canvasRef.current
     const p = canvas ? getPoint(canvas, e) : null
     const resize = shapeResizeRef.current
@@ -616,8 +626,9 @@ export default function Canvas() {
       if (rect.width <= 0 || rect.height <= 0) return
       const scaleX = canvasSize.w / rect.width
       const scaleY = canvasSize.h / rect.height
-      const cx = (e.clientX - rect.left) * scaleX
-      const cy = (e.clientY - rect.top) * scaleY
+      const pos = getEventClientPos(e)
+      const cx = (pos.clientX - rect.left) * scaleX
+      const cy = (pos.clientY - rect.top) * scaleY
       const newW = Math.max(20, cx - floatingImage.x)
       const newH = Math.max(20, cy - floatingImage.y)
       if (!Number.isFinite(newW) || !Number.isFinite(newH)) return
@@ -632,8 +643,9 @@ export default function Canvas() {
       if (rect.width <= 0 || rect.height <= 0) return
       const scaleX = canvasSize.w / rect.width
       const scaleY = canvasSize.h / rect.height
-      const cx = (e.clientX - rect.left) * scaleX
-      const cy = (e.clientY - rect.top) * scaleY
+      const pos = getEventClientPos(e)
+      const cx = (pos.clientX - rect.left) * scaleX
+      const cy = (pos.clientY - rect.top) * scaleY
       const dx = cx - imgDrag.canvasX
       const dy = cy - imgDrag.canvasY
       const newX = imgDrag.initialX + dx
@@ -667,6 +679,7 @@ export default function Canvas() {
   }
 
   function handleUp(e) {
+    if (e.changedTouches?.length) e.preventDefault()
     if (shapeStartRef.current && shape !== 'none') {
       const canvas = canvasRef.current
       const overlay = shapeOverlayRef.current
@@ -749,26 +762,29 @@ export default function Canvas() {
   }
 
   function onOverlayMouseDown(e) {
+    if (e.touches?.length) e.preventDefault()
     if (e.target === e.currentTarget) commitFloatingImage()
   }
 
   function onFloatingImageMouseDown(e) {
     e.stopPropagation()
-    if (e.button !== 0) return
+    if (!e.touches?.length && e.button !== 0) return
+    if (e.touches?.length) e.preventDefault()
     const overlay = overlayRef.current
     if (!overlay || !floatingImage) return
     const rect = overlay.getBoundingClientRect()
     const scaleX = canvasSize.w / rect.width
     const scaleY = canvasSize.h / rect.height
-    const canvasX = (e.clientX - rect.left) * scaleX
-    const canvasY = (e.clientY - rect.top) * scaleY
+    const pos = getEventClientPos(e)
+    const canvasX = (pos.clientX - rect.left) * scaleX
+    const canvasY = (pos.clientY - rect.top) * scaleY
     dragRef.current = { canvasX, canvasY, initialX: floatingImage.x, initialY: floatingImage.y }
   }
 
   function onResizeHandleMouseDown(e) {
     e.stopPropagation()
     e.preventDefault()
-    if (e.button !== 0) return
+    if (!e.touches?.length && e.button !== 0) return
     resizeRef.current = true
   }
 
@@ -777,8 +793,18 @@ export default function Canvas() {
       resizeRef.current = false
       dragRef.current = null
     }
+    const onGlobalTouchEnd = () => {
+      resizeRef.current = false
+      dragRef.current = null
+    }
     window.addEventListener('mouseup', onGlobalMouseUp)
-    return () => window.removeEventListener('mouseup', onGlobalMouseUp)
+    window.addEventListener('touchend', onGlobalTouchEnd, { passive: true })
+    window.addEventListener('touchcancel', onGlobalTouchEnd, { passive: true })
+    return () => {
+      window.removeEventListener('mouseup', onGlobalMouseUp)
+      window.removeEventListener('touchend', onGlobalTouchEnd)
+      window.removeEventListener('touchcancel', onGlobalTouchEnd)
+    }
   }, [])
 
   function getExportCanvas() {
@@ -940,9 +966,9 @@ export default function Canvas() {
         .paint-canvas-layer { position: relative; display: block; }
         .paint-canvas-wrap { border: 3px solid #111; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px #ddd; display: flex; justify-content: center; align-items: center; min-height: 320px; position: relative; background-color: #e0e0e0; background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px; }
         .paint-canvas-inner { position: relative; display: flex; justify-content: center; align-items: center; min-height: 320px; }
-        .paint-canvas-wrap .paint-canvas-layer canvas { display: block; max-width: 100%; max-height: 70vh; cursor: crosshair; }
-        .paint-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
-        .paint-overlay.has-floating { pointer-events: auto; }
+        .paint-canvas-wrap .paint-canvas-layer canvas { display: block; max-width: 100%; max-height: 70vh; cursor: crosshair; touch-action: none; }
+.paint-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; touch-action: none; }
+.paint-overlay.has-floating { pointer-events: auto; }
         .paint-floating-img-wrap { position: absolute; cursor: move; pointer-events: auto; border: 2px dashed #111; box-sizing: border-box; }
         .paint-floating-img-wrap img { display: block; width: 100%; height: 100%; pointer-events: none; }
         .paint-resize-handle { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; background: #111; cursor: nwse-resize; border-radius: 2px; }
@@ -1049,6 +1075,10 @@ export default function Canvas() {
                   onMouseMove={handleMove}
                   onMouseUp={handleUp}
                   onMouseLeave={handleUp}
+                  onTouchStart={handleDown}
+                  onTouchMove={handleMove}
+                  onTouchEnd={handleUp}
+                  onTouchCancel={handleUp}
                   onContextMenu={(e) => e.preventDefault()}
                 />
                 <canvas
@@ -1064,6 +1094,10 @@ export default function Canvas() {
                 onMouseMove={handleMove}
                 onMouseUp={handleUp}
                 onMouseLeave={handleUp}
+                onTouchStart={onOverlayMouseDown}
+                onTouchMove={handleMove}
+                onTouchEnd={handleUp}
+                onTouchCancel={handleUp}
               >
                 {floatingImage && (() => {
                   const x = Number.isFinite(floatingImage.x) ? floatingImage.x : 0
@@ -1075,11 +1109,13 @@ export default function Canvas() {
                     className="paint-floating-img-wrap"
                     style={{ left: x, top: y, width: w, height: h }}
                     onMouseDown={onFloatingImageMouseDown}
+                    onTouchStart={onFloatingImageMouseDown}
                   >
                     <img src={floatingImage.dataUrl} alt="" draggable={false} />
                     <div
                       className="paint-resize-handle"
                       onMouseDown={onResizeHandleMouseDown}
+                      onTouchStart={onResizeHandleMouseDown}
                     />
                   </div>
                   )
