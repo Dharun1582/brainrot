@@ -8,7 +8,7 @@ import TableSkeleton from '../components/TableSkeleton'
 import { shareWithLink } from '../lib/shareScore'
 
 /** Games that have no leaderboard (no scores table). Excluded from Leaderboards page and its filter. */
-const GAMES_WITHOUT_LEADERBOARD = ['biggest-joke', 'say-no']
+const GAMES_WITHOUT_LEADERBOARD = ['biggest-joke', 'say-no', 'canvas']
 
 /** Turn game name (kebab-case) into title (Title Case). */
 function nameToTitle(name) {
