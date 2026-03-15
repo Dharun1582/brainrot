@@ -127,6 +127,15 @@ INSERT INTO games ("name", "description", "tag", "color", "rotatedText", "scoreU
       {"tag": "BEGINNER", "min": 10, "color": "#FF9F43"},
       {"tag": "NEWBIE", "min": 0, "color": "#FF6B6B"}
     ]}'::jsonb
+  ),
+  (
+    'canvas',
+    'Draw what''s on your mind.',
+    'creative',
+    '#9B59B6',
+    'DRAW!',
+    'points',
+    '{}'::jsonb
   )
 ON CONFLICT ("name") DO UPDATE SET
   "description" = EXCLUDED."description",
