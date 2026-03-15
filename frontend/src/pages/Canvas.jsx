@@ -61,7 +61,8 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 function pointInShape(px, py, shape, padding = 6) {
   const b = getShapeBounds(shape)
   const pad = padding
-  if (shape.type === 'line') {
+  const st = shape.shapeType || shape.type
+  if (st === 'line') {
     return distToSegment(px, py, shape.x1, shape.y1, shape.x2, shape.y2) <= pad
   }
   return px >= b.minX - pad && px <= b.maxX + pad && py >= b.minY - pad && py <= b.maxY + pad
@@ -141,16 +142,22 @@ export default function Canvas() {
   const [showExportPopup, setShowExportPopup] = useState(false)
   const [exportType, setExportType] = useState('png')
   const [exportFilename, setExportFilename] = useState('canvas')
-  const baseLayerRef = useRef(null)
-  const [shapes, setShapes] = useState([])
+  /** Ordered list of layers: { type: 'raster'|'shape'|'image', ... }. Raster = full-canvas bitmap. */
+  const [layers, setLayers] = useState([])
+  const layersLoadedRef = useRef([]) // cached Image per layer (raster/image only)
+  const workingRasterRef = useRef(null) // current freehand strokes (drawn on top of all layers)
+  const workingHasContentRef = useRef(false)
+  const eraserPulledRef = useRef(false) // true when we pulled top layer into working for erasing
   const [selectedShapeId, setSelectedShapeId] = useState(null)
-  const [committedImages, setCommittedImages] = useState([])
-  const committedImagesLoadedRef = useRef([])
   const shapeDragRef = useRef(null)
   const shapeResizeRef = useRef(null)
   const dragRef = useRef(null)
   const resizeRef = useRef(false)
   const overlayRef = useRef(null)
+  const handleDownRef = useRef(null)
+  const handleMoveRef = useRef(null)
+  const handleUpRef = useRef(null)
+  const onOverlayMouseDownRef = useRef(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -162,21 +169,20 @@ export default function Canvas() {
       if (w <= 0 || h <= 0) return
       canvas.width = w
       canvas.height = h
-      if (!baseLayerRef.current) baseLayerRef.current = document.createElement('canvas')
-      baseLayerRef.current.width = w
-      baseLayerRef.current.height = h
-      baseLayerRef.current.getContext('2d').clearRect(0, 0, w, h)
+      if (!workingRasterRef.current) workingRasterRef.current = document.createElement('canvas')
+      workingRasterRef.current.width = w
+      workingRasterRef.current.height = h
+      workingRasterRef.current.getContext('2d').clearRect(0, 0, w, h)
+      workingHasContentRef.current = false
       const overlay = shapeOverlayRef.current
       if (overlay) {
         overlay.width = w
         overlay.height = h
       }
       setCanvasSize({ w, h })
-      setShapes([])
+      setLayers([])
+      layersLoadedRef.current = []
       setSelectedShapeId(null)
-      const ctx = canvas.getContext('2d')
-      ctx.clearRect(0, 0, w, h)
-      ctx.drawImage(baseLayerRef.current, 0, 0)
       setReady(true)
     }
     const id = requestAnimationFrame(run)
@@ -225,53 +231,71 @@ export default function Canvas() {
     return () => window.removeEventListener('paste', onPaste)
   }, [floatingImage])
 
+  const shapes = layers.filter((l) => l.type === 'shape')
+
+  function flushWorkingRaster() {
+    const working = workingRasterRef.current
+    if (!working || !workingHasContentRef.current) return
+    const canvas = canvasRef.current
+    if (!canvas || working.width !== canvas.width || working.height !== canvas.height) return
+    const dataUrl = working.toDataURL('image/png')
+    const idx = layers.length
+    setLayers((prev) => [...prev, { type: 'raster', dataUrl }])
+    const img = new Image()
+    img.onload = () => {
+      while (layersLoadedRef.current.length < idx) layersLoadedRef.current.push(null)
+      layersLoadedRef.current[idx] = img
+      doRedraw()
+    }
+    img.src = dataUrl
+    working.getContext('2d').clearRect(0, 0, working.width, working.height)
+    workingHasContentRef.current = false
+  }
+
+  function drawLayersToCtx(ctx, canvas) {
+    if (!canvas) return
+    layers.forEach((layer, i) => {
+      if (layer.type === 'raster') {
+        const img = layersLoadedRef.current[i]
+        if (img) ctx.drawImage(img, 0, 0)
+      } else if (layer.type === 'shape') {
+        ctx.save()
+        ctx.strokeStyle = layer.color
+        ctx.lineWidth = layer.size
+        ctx.globalAlpha = (layer.opacity ?? 100) / 100
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        drawShapePath(ctx, layer.shapeType, layer.x1, layer.y1, layer.x2, layer.y2)
+        ctx.restore()
+      } else if (layer.type === 'image') {
+        const img = layersLoadedRef.current[i]
+        if (img) ctx.drawImage(img, layer.x, layer.y, layer.w, layer.h)
+      }
+    })
+  }
+
   function getCompositeImage() {
     const canvas = canvasRef.current
-    const base = baseLayerRef.current
-    if (!canvas || !base) return null
+    const working = workingRasterRef.current
+    if (!canvas) return null
     const c = document.createElement('canvas')
     c.width = canvas.width
     c.height = canvas.height
     const ctx = c.getContext('2d')
-    ctx.drawImage(base, 0, 0)
-    shapes.forEach((s) => {
-      ctx.save()
-      ctx.strokeStyle = s.color
-      ctx.lineWidth = s.size
-      ctx.globalAlpha = (s.opacity ?? 100) / 100
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      drawShapePath(ctx, s.type, s.x1, s.y1, s.x2, s.y2)
-      ctx.restore()
-    })
-    committedImages.forEach((obj, i) => {
-      const img = committedImagesLoadedRef.current[i]
-      if (img) ctx.drawImage(img, obj.x, obj.y, obj.w, obj.h)
-    })
+    ctx.clearRect(0, 0, c.width, c.height)
+    drawLayersToCtx(ctx, canvas)
+    if (working) ctx.drawImage(working, 0, 0)
     return c.toDataURL('image/png')
   }
 
   function doRedraw() {
     const canvas = canvasRef.current
-    const base = baseLayerRef.current
-    if (!canvas || !base) return
+    const working = workingRasterRef.current
+    if (!canvas) return
     const ctx = canvas.getContext('2d')
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(base, 0, 0)
-    shapes.forEach((s) => {
-      ctx.save()
-      ctx.strokeStyle = s.color
-      ctx.lineWidth = s.size
-      ctx.globalAlpha = (s.opacity ?? 100) / 100
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      drawShapePath(ctx, s.type, s.x1, s.y1, s.x2, s.y2)
-      ctx.restore()
-    })
-    committedImages.forEach((obj, i) => {
-      const img = committedImagesLoadedRef.current[i]
-      if (img) ctx.drawImage(img, obj.x, obj.y, obj.w, obj.h)
-    })
+    drawLayersToCtx(ctx, canvas)
+    if (working) ctx.drawImage(working, 0, 0)
     if (selectedShapeId) {
       const sel = shapes.find((sh) => sh.id === selectedShapeId)
       if (sel) drawSelectionHandles(ctx, sel)
@@ -280,22 +304,23 @@ export default function Canvas() {
 
   useEffect(() => {
     doRedraw()
-  }, [shapes, selectedShapeId, committedImages])
+  }, [layers, selectedShapeId])
 
   useEffect(() => {
-    const ref = committedImagesLoadedRef.current
-    while (ref.length < committedImages.length) ref.push(null)
-    ref.length = committedImages.length
-    committedImages.forEach((obj, i) => {
+    const ref = layersLoadedRef.current
+    layers.forEach((layer, i) => {
+      if (layer.type !== 'raster' && layer.type !== 'image') return
       if (ref[i]) return
       const img = new Image()
       img.onload = () => {
+        while (ref.length < i) ref.push(null)
         ref[i] = img
         doRedraw()
       }
-      img.src = obj.dataUrl
+      img.src = layer.dataUrl
     })
-  }, [committedImages])
+    ref.length = layers.length
+  }, [layers])
 
   function saveUndo() {
     const data = getCompositeImage()
@@ -309,50 +334,50 @@ export default function Canvas() {
 
   function undo() {
     const canvas = canvasRef.current
-    const base = baseLayerRef.current
+    const working = workingRasterRef.current
     const stack = undoStackRef.current
-    if (!canvas || !base || stack.length === 0) return
+    if (!canvas || stack.length === 0) return
     redoStackRef.current.push(getCompositeImage())
     setRedoCount(redoStackRef.current.length)
+    const dataUrl = stack.pop()
+    setUndoCount(stack.length)
+    setLayers([{ type: 'raster', dataUrl }])
+    layersLoadedRef.current = []
     const img = new Image()
     img.onload = () => {
-      const ctx = canvas.getContext('2d')
-      const bctx = base.getContext('2d')
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(img, 0, 0)
-      bctx.clearRect(0, 0, base.width, base.height)
-      bctx.drawImage(img, 0, 0)
-      setShapes([])
+      layersLoadedRef.current[0] = img
+      if (working) {
+        working.getContext('2d').clearRect(0, 0, working.width, working.height)
+        workingHasContentRef.current = false
+      }
       setSelectedShapeId(null)
-      setCommittedImages([])
-      committedImagesLoadedRef.current = []
+      doRedraw()
     }
-    img.src = stack.pop()
-    setUndoCount(stack.length)
+    img.src = dataUrl
   }
 
   function redo() {
     const canvas = canvasRef.current
-    const base = baseLayerRef.current
+    const working = workingRasterRef.current
     const stack = redoStackRef.current
-    if (!canvas || !base || stack.length === 0) return
+    if (!canvas || stack.length === 0) return
     undoStackRef.current.push(getCompositeImage())
     setUndoCount(undoStackRef.current.length)
+    const dataUrl = stack.pop()
+    setRedoCount(stack.length)
+    setLayers([{ type: 'raster', dataUrl }])
+    layersLoadedRef.current = []
     const img = new Image()
     img.onload = () => {
-      const ctx = canvas.getContext('2d')
-      const bctx = base.getContext('2d')
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(img, 0, 0)
-      bctx.clearRect(0, 0, base.width, base.height)
-      bctx.drawImage(img, 0, 0)
-      setShapes([])
+      layersLoadedRef.current[0] = img
+      if (working) {
+        working.getContext('2d').clearRect(0, 0, working.width, working.height)
+        workingHasContentRef.current = false
+      }
       setSelectedShapeId(null)
-      setCommittedImages([])
-      committedImagesLoadedRef.current = []
+      doRedraw()
     }
-    img.src = stack.pop()
-    setRedoCount(stack.length)
+    img.src = dataUrl
   }
 
   const undoRef = useRef(undo)
@@ -376,7 +401,16 @@ export default function Canvas() {
     saveUndo()
     const { x, y, w, h, dataUrl } = floatingImage
     setFloatingImage(null)
-    setCommittedImages((prev) => [...prev, { x, y, w, h, dataUrl }])
+    const working = workingRasterRef.current
+    const canvas = canvasRef.current
+    const toAdd = []
+    if (working && workingHasContentRef.current && canvas && working.width === canvas.width && working.height === canvas.height) {
+      toAdd.push({ type: 'raster', dataUrl: working.toDataURL('image/png') })
+      working.getContext('2d').clearRect(0, 0, working.width, working.height)
+      workingHasContentRef.current = false
+    }
+    toAdd.push({ type: 'image', x, y, w, h, dataUrl })
+    setLayers((prev) => [...prev, ...toAdd])
   }
 
   function drawLine(ctx, from, to, strokeColor, lineWidth, opts = {}) {
@@ -397,6 +431,56 @@ export default function Canvas() {
     ctx.lineTo(to.x, to.y)
     ctx.stroke()
     ctx.restore()
+  }
+
+  function drawEraserLine(ctx, from, to, size) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'destination-out'
+    drawLine(ctx, from, to, '#000', size)
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.restore()
+  }
+
+  function applyEraserToLayer(layer, layerIndex, from, to, eraserSize, cw, ch) {
+    const img = layersLoadedRef.current[layerIndex]
+    if (layer.type === 'raster') {
+      if (!img) return layer
+      const temp = document.createElement('canvas')
+      temp.width = cw
+      temp.height = ch
+      const tctx = temp.getContext('2d')
+      tctx.drawImage(img, 0, 0)
+      drawEraserLine(tctx, from, to, eraserSize)
+      return { type: 'raster', dataUrl: temp.toDataURL('image/png') }
+    }
+    if (layer.type === 'image') {
+      if (!img) return layer
+      const temp = document.createElement('canvas')
+      temp.width = layer.w
+      temp.height = layer.h
+      const tctx = temp.getContext('2d')
+      tctx.drawImage(img, 0, 0)
+      const f = { x: from.x - layer.x, y: from.y - layer.y }
+      const t = { x: to.x - layer.x, y: to.y - layer.y }
+      drawEraserLine(tctx, f, t, eraserSize)
+      return { type: 'image', x: layer.x, y: layer.y, w: layer.w, h: layer.h, dataUrl: temp.toDataURL('image/png') }
+    }
+    if (layer.type === 'shape') {
+      const temp = document.createElement('canvas')
+      temp.width = cw
+      temp.height = ch
+      const tctx = temp.getContext('2d')
+      tctx.strokeStyle = layer.color
+      tctx.lineWidth = layer.size
+      tctx.globalAlpha = (layer.opacity ?? 100) / 100
+      tctx.lineCap = 'round'
+      tctx.lineJoin = 'round'
+      drawShapePath(tctx, layer.shapeType, layer.x1, layer.y1, layer.x2, layer.y2)
+      tctx.globalAlpha = 1
+      drawEraserLine(tctx, from, to, eraserSize)
+      return { type: 'raster', dataUrl: temp.toDataURL('image/png') }
+    }
+    return layer
   }
 
   function drawShapePath(ctx, shapeType, x1, y1, x2, y2) {
@@ -452,7 +536,6 @@ export default function Canvas() {
   }
 
   function handleDown(e) {
-    if (e.touches?.length) e.preventDefault()
     if (floatingImage) commitFloatingImage()
     const canvas = canvasRef.current
     if (!canvas || !ready) return
@@ -510,9 +593,18 @@ export default function Canvas() {
     lastRef.current = p
     isEraserRef.current = tool === 'eraser'
     saveUndo()
-    const bctx = baseLayerRef.current?.getContext('2d')
-    if (!bctx) return
+    const working = workingRasterRef.current
+    const bctx = working?.getContext('2d')
+    if (!bctx || !canvas) return
     if (tool === 'eraser') {
+      if (!workingHasContentRef.current && layers.length > 0 && working.width === canvas.width && working.height === canvas.height) {
+        bctx.clearRect(0, 0, working.width, working.height)
+        drawLayersToCtx(bctx, canvas)
+        setLayers([])
+        layersLoadedRef.current = []
+        workingHasContentRef.current = true
+        eraserPulledRef.current = true
+      }
       bctx.globalCompositeOperation = 'destination-out'
       drawLine(bctx, p, p, '#000', size)
       bctx.globalCompositeOperation = 'source-over'
@@ -521,16 +613,16 @@ export default function Canvas() {
       const sketch = tool === 'sketch'
       drawLine(bctx, p, p, color, size, { brush, sketch, opacity })
     }
+    workingHasContentRef.current = true
   }
 
   function handleMove(e) {
-    if (e.touches?.length) e.preventDefault()
     const canvas = canvasRef.current
     const p = canvas ? getPoint(canvas, e) : null
     const resize = shapeResizeRef.current
     if (resize && p) {
-      setShapes((prev) => {
-        const idx = prev.findIndex((s) => s.id === resize.shapeId)
+      setLayers((prev) => {
+        const idx = prev.findIndex((l) => l.type === 'shape' && l.id === resize.shapeId)
         if (idx < 0) return prev
         const s = prev[idx]
         const b = resize.initialBounds
@@ -587,8 +679,8 @@ export default function Canvas() {
     if (drag && p) {
       const dx = p.x - drag.startX
       const dy = p.y - drag.startY
-      setShapes((prev) => {
-        const idx = prev.findIndex((s) => s.id === drag.shapeId)
+      setLayers((prev) => {
+        const idx = prev.findIndex((l) => l.type === 'shape' && l.id === drag.shapeId)
         if (idx < 0) return prev
         const s = prev[idx]
         const next = [...prev]
@@ -657,7 +749,8 @@ export default function Canvas() {
     if (!drawingRef.current) return
     if (!canvas) return
     const pt = getPoint(canvas, e)
-    const bctx = baseLayerRef.current?.getContext('2d')
+    const working = workingRasterRef.current
+    const bctx = working?.getContext('2d')
     if (!bctx) return
     if (tool === 'eraser') {
       bctx.globalCompositeOperation = 'destination-out'
@@ -669,6 +762,7 @@ export default function Canvas() {
       drawLine(bctx, lastRef.current, pt, color, size, { brush, sketch, opacity })
     }
     lastRef.current = pt
+    workingHasContentRef.current = true
     doRedraw()
   }
 
@@ -679,7 +773,6 @@ export default function Canvas() {
   }
 
   function handleUp(e) {
-    if (e.changedTouches?.length) e.preventDefault()
     if (shapeStartRef.current && shape !== 'none') {
       const canvas = canvasRef.current
       const overlay = shapeOverlayRef.current
@@ -687,9 +780,17 @@ export default function Canvas() {
         const p = getPoint(canvas, e)
         if (Number.isFinite(p.x) && Number.isFinite(p.y)) {
           saveUndo()
+          const working = workingRasterRef.current
+          const toAdd = []
+          if (working && workingHasContentRef.current && working.width === canvas.width && working.height === canvas.height) {
+            toAdd.push({ type: 'raster', dataUrl: working.toDataURL('image/png') })
+            working.getContext('2d').clearRect(0, 0, working.width, working.height)
+            workingHasContentRef.current = false
+          }
           const newShape = {
+            type: 'shape',
             id: Date.now(),
-            type: shape,
+            shapeType: shape,
             x1: shapeStartRef.current.x,
             y1: shapeStartRef.current.y,
             x2: p.x,
@@ -698,7 +799,8 @@ export default function Canvas() {
             size,
             opacity,
           }
-          setShapes((prev) => [...prev, newShape])
+          toAdd.push(newShape)
+          setLayers((prev) => [...prev, ...toAdd])
           setSelectedShapeId(newShape.id)
         }
       }
@@ -706,6 +808,25 @@ export default function Canvas() {
     }
     shapeResizeRef.current = null
     shapeDragRef.current = null
+    if (eraserPulledRef.current && workingHasContentRef.current) {
+      const working = workingRasterRef.current
+      const canvas = canvasRef.current
+      if (working && canvas && working.width === canvas.width && working.height === canvas.height) {
+        const dataUrl = working.toDataURL('image/png')
+        const idx = layers.length
+        setLayers((prev) => [...prev, { type: 'raster', dataUrl }])
+        const img = new Image()
+        img.onload = () => {
+          while (layersLoadedRef.current.length < idx) layersLoadedRef.current.push(null)
+          layersLoadedRef.current[idx] = img
+          doRedraw()
+        }
+        img.src = dataUrl
+        working.getContext('2d').clearRect(0, 0, working.width, working.height)
+        workingHasContentRef.current = false
+      }
+      eraserPulledRef.current = false
+    }
     drawingRef.current = false
     lastRef.current = null
     dragRef.current = null
@@ -716,18 +837,18 @@ export default function Canvas() {
   function clearCanvas() {
     setFloatingImage(null)
     const canvas = canvasRef.current
-    const base = baseLayerRef.current
     if (!canvas) return
     saveUndo()
     const ctx = canvas.getContext('2d')
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (base) {
-      base.getContext('2d').clearRect(0, 0, base.width, base.height)
-    }
-    setShapes([])
+    setLayers([])
+    layersLoadedRef.current = []
     setSelectedShapeId(null)
-    setCommittedImages([])
-    committedImagesLoadedRef.current = []
+    const working = workingRasterRef.current
+    if (working) {
+      working.getContext('2d').clearRect(0, 0, working.width, working.height)
+      workingHasContentRef.current = false
+    }
     setUndoCount(undoStackRef.current.length)
   }
 
@@ -762,14 +883,12 @@ export default function Canvas() {
   }
 
   function onOverlayMouseDown(e) {
-    if (e.touches?.length) e.preventDefault()
     if (e.target === e.currentTarget) commitFloatingImage()
   }
 
   function onFloatingImageMouseDown(e) {
     e.stopPropagation()
     if (!e.touches?.length && e.button !== 0) return
-    if (e.touches?.length) e.preventDefault()
     const overlay = overlayRef.current
     if (!overlay || !floatingImage) return
     const rect = overlay.getBoundingClientRect()
@@ -783,8 +902,8 @@ export default function Canvas() {
 
   function onResizeHandleMouseDown(e) {
     e.stopPropagation()
-    e.preventDefault()
     if (!e.touches?.length && e.button !== 0) return
+    if (!e.touches?.length) e.preventDefault()
     resizeRef.current = true
   }
 
@@ -806,6 +925,64 @@ export default function Canvas() {
       window.removeEventListener('touchcancel', onGlobalTouchEnd)
     }
   }, [])
+
+  handleDownRef.current = handleDown
+  handleMoveRef.current = handleMove
+  handleUpRef.current = handleUp
+  onOverlayMouseDownRef.current = onOverlayMouseDown
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const overlay = overlayRef.current
+    if (!canvas) return
+    const opts = { passive: false }
+    const onTouchStart = (e) => {
+      e.preventDefault()
+      handleDownRef.current?.(e)
+    }
+    const onTouchMove = (e) => {
+      e.preventDefault()
+      handleMoveRef.current?.(e)
+    }
+    const onTouchEnd = (e) => {
+      e.preventDefault()
+      handleUpRef.current?.(e)
+    }
+    const onTouchCancel = (e) => {
+      e.preventDefault()
+      handleUpRef.current?.(e)
+    }
+    canvas.addEventListener('touchstart', onTouchStart, opts)
+    canvas.addEventListener('touchmove', onTouchMove, opts)
+    canvas.addEventListener('touchend', onTouchEnd, opts)
+    canvas.addEventListener('touchcancel', onTouchCancel, opts)
+    if (overlay) {
+      const onOverlayTouchStart = (e) => {
+        e.preventDefault()
+        onOverlayMouseDownRef.current?.(e)
+      }
+      overlay.addEventListener('touchstart', onOverlayTouchStart, opts)
+      overlay.addEventListener('touchmove', onTouchMove, opts)
+      overlay.addEventListener('touchend', onTouchEnd, opts)
+      overlay.addEventListener('touchcancel', onTouchCancel, opts)
+      return () => {
+        canvas.removeEventListener('touchstart', onTouchStart)
+        canvas.removeEventListener('touchmove', onTouchMove)
+        canvas.removeEventListener('touchend', onTouchEnd)
+        canvas.removeEventListener('touchcancel', onTouchCancel)
+        overlay.removeEventListener('touchstart', onOverlayTouchStart)
+        overlay.removeEventListener('touchmove', onTouchMove)
+        overlay.removeEventListener('touchend', onTouchEnd)
+        overlay.removeEventListener('touchcancel', onTouchCancel)
+      }
+    }
+    return () => {
+      canvas.removeEventListener('touchstart', onTouchStart)
+      canvas.removeEventListener('touchmove', onTouchMove)
+      canvas.removeEventListener('touchend', onTouchEnd)
+      canvas.removeEventListener('touchcancel', onTouchCancel)
+    }
+  }, [ready])
 
   function getExportCanvas() {
     const canvas = canvasRef.current
@@ -880,31 +1057,28 @@ export default function Canvas() {
       try {
         const data = JSON.parse(reader.result)
         const canvas = canvasRef.current
-        const base = baseLayerRef.current
         if (!canvas || !data.image) return
         setFloatingImage(null)
         undoStackRef.current = []
         redoStackRef.current = []
         setUndoCount(0)
         setRedoCount(0)
+        setLayers([{ type: 'raster', dataUrl: data.image }])
+        layersLoadedRef.current = []
+        setSelectedShapeId(null)
         const img = new Image()
         img.onload = () => {
           const w = data.width || img.width
           const h = data.height || img.height
           canvas.width = w
           canvas.height = h
-          if (!base) baseLayerRef.current = document.createElement('canvas')
-          const baseCanvas = baseLayerRef.current
-          baseCanvas.width = w
-          baseCanvas.height = h
-          const bctx = baseCanvas.getContext('2d')
-          bctx.clearRect(0, 0, w, h)
-          bctx.drawImage(img, 0, 0)
+          if (!workingRasterRef.current) workingRasterRef.current = document.createElement('canvas')
+          workingRasterRef.current.width = w
+          workingRasterRef.current.height = h
+          workingRasterRef.current.getContext('2d').clearRect(0, 0, w, h)
+          workingHasContentRef.current = false
           setCanvasSize({ w, h })
-          setShapes([])
-          setSelectedShapeId(null)
-          setCommittedImages([])
-          committedImagesLoadedRef.current = []
+          layersLoadedRef.current[0] = img
           if (shapeOverlayRef.current) {
             shapeOverlayRef.current.width = w
             shapeOverlayRef.current.height = h
@@ -1075,10 +1249,6 @@ export default function Canvas() {
                   onMouseMove={handleMove}
                   onMouseUp={handleUp}
                   onMouseLeave={handleUp}
-                  onTouchStart={handleDown}
-                  onTouchMove={handleMove}
-                  onTouchEnd={handleUp}
-                  onTouchCancel={handleUp}
                   onContextMenu={(e) => e.preventDefault()}
                 />
                 <canvas
@@ -1094,10 +1264,6 @@ export default function Canvas() {
                 onMouseMove={handleMove}
                 onMouseUp={handleUp}
                 onMouseLeave={handleUp}
-                onTouchStart={onOverlayMouseDown}
-                onTouchMove={handleMove}
-                onTouchEnd={handleUp}
-                onTouchCancel={handleUp}
               >
                 {floatingImage && (() => {
                   const x = Number.isFinite(floatingImage.x) ? floatingImage.x : 0
