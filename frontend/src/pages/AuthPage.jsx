@@ -62,7 +62,7 @@ export default function AuthPage() {
               onError={() => setError('Google sign-in failed')}
               shape="pill"
               size="large"
-              width="100%"
+              width={320}
             />
           </div>
 
