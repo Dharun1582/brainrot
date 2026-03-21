@@ -136,6 +136,21 @@ INSERT INTO games ("name", "description", "tag", "color", "rotatedText", "scoreU
     'DRAW!',
     'points',
     '{}'::jsonb
+  ),
+  (
+    'type-right',
+    'Your keyboard thinks it knows you. Prove it right.',
+    'brain',
+    '#FF9F43',
+    'TYPE!',
+    'wpm',
+    '{"ranges": [
+      {"tag": "SPEED DEMON", "min": 80, "color": "#FF6B6B", "msg": "Disgustingly fast."},
+      {"tag": "FAST FINGERS", "min": 60, "color": "#FF9F43", "msg": "Above average. Flex on them."},
+      {"tag": "DECENT TYPIST", "min": 40, "color": "#FFD93D", "msg": "You get by. Barely."},
+      {"tag": "HUNT & PECK", "min": 20, "color": "#74C0FC", "msg": "One finger at a time, huh?"},
+      {"tag": "TYPEWRITER?", "min": 0, "color": "#aaa", "msg": "Did you use your nose?"}
+    ]}'::jsonb
   )
 ON CONFLICT ("name") DO UPDATE SET
   "description" = EXCLUDED."description",

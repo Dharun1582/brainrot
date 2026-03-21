@@ -16,6 +16,22 @@ export async function fetchSayNo() {
 }
 
 
+export async function fetchTypeRightSentence() {
+  const res = await fetch(`${BASE_URL}/type-right/sentence`)
+
+  if (res.status === 429) {
+    const data = await res.json()
+    throw new Error(data.error)
+  }
+
+  if (!res.ok) {
+    throw new Error('Could not fetch sentence.')
+  }
+
+  return res.json() // { sentence: "..." }
+}
+
+
 export async function fetchSomethingToPonder() {
   const res = await fetch(`${BASE_URL}/something-to-ponder/`)
 

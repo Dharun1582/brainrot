@@ -6,6 +6,7 @@ function scoreHeaderLabel(scoreUnit) {
   if (scoreUnit === 'ms') return 'Score (ms)'
   if (scoreUnit === 's') return 'Time (h:m:s)'
   if (scoreUnit === '%' || scoreUnit === 'percent') return 'Score (%)'
+  if (scoreUnit === 'wpm') return 'Score (wpm)'
   return 'Score (pts)'
 }
 

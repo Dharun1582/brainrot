@@ -18,6 +18,7 @@ function scoreUnitLabel(scoreUnit) {
   if (scoreUnit === 'ms') return 'ms'
   if (scoreUnit === 's') return 'H:M:S'
   if (scoreUnit === '%' || scoreUnit === 'percent') return '%'
+  if (scoreUnit === 'wpm') return 'wpm'
   return 'pts'
 }
 
