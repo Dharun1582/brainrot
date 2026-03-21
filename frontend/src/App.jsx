@@ -14,6 +14,7 @@ import DinoRun from './pages/DinoRun'
 import FillTheGlass from './pages/FillTheGlass'
 import ZigZag from './pages/ZigZag'
 import Canvas from './pages/Canvas'
+import TypeRight from './pages/TypeRight'
 import Leaderboards from './pages/Leaderboards'
 
 function AppRoutes() {
@@ -54,6 +55,7 @@ function AppRoutes() {
         <Route path="/fill-the-glass" element={<FillTheGlass />} />
         <Route path="/zig-zag" element={<ZigZag />} />
         <Route path="/canvas" element={<Canvas />} />
+        <Route path="/type-right" element={<TypeRight />} />
         <Route path="/leaderboards" element={<Leaderboards />} />
       </Routes>
     </BrowserRouter>
