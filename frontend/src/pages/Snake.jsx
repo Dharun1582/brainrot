@@ -517,7 +517,7 @@ export default function Snake() {
             {phase === 'dead' && (
               <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div className="score-number">
-                  {score}<span> food</span>
+                  {score}<span> pts</span>
                 </div>
                 {verdict && (
                   <div className="score-label" style={{ background: verdict.color }}>
