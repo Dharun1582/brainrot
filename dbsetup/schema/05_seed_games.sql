@@ -138,6 +138,21 @@ INSERT INTO games ("name", "description", "tag", "color", "rotatedText", "scoreU
     '{}'::jsonb
   ),
   (
+    'snake',
+    'Classic snake. The rules haven''t changed. Neither has your fate.',
+    'runner',
+    '#6BCB77',
+    'HISS!',
+    'points',
+    '{"ranges": [
+      {"tag": "ANACONDA", "min": 40, "color": "#FF6B6B", "msg": "You are a menace to this grid."},
+      {"tag": "PYTHON", "min": 25, "color": "#FF9F43", "msg": "Suspiciously good. Show off."},
+      {"tag": "GARDEN SNAKE", "min": 15, "color": "#FFD93D", "msg": "Growing. Slowly. Like your skills."},
+      {"tag": "WORM", "min": 7, "color": "#74C0FC", "msg": "Technically a snake. Barely."},
+      {"tag": "LARVAE", "min": 0, "color": "#aaa", "msg": "That was not a snake. That was a line segment."}
+    ]}'::jsonb
+  ),
+  (
     'type-right',
     'Your keyboard thinks it knows you. Prove it right.',
     'brain',
