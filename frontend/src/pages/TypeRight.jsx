@@ -322,7 +322,7 @@ export default function TypeRight() {
 
       <Header
         title="Type Right"
-        description="Type the sentence as fast as you can. No mistakes allowed."
+        description="Your keyboard thinks it knows you. Prove it right."
         showBack
       />
 
