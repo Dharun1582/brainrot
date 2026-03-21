@@ -16,6 +16,7 @@ import ZigZag from './pages/ZigZag'
 import Canvas from './pages/Canvas'
 import TypeRight from './pages/TypeRight'
 import Snake from './pages/Snake'
+import OddOneOut from './pages/OddOneOut'
 import Leaderboards from './pages/Leaderboards'
 
 function AppRoutes() {
@@ -58,6 +59,7 @@ function AppRoutes() {
         <Route path="/canvas" element={<Canvas />} />
         <Route path="/type-right" element={<TypeRight />} />
         <Route path="/snake" element={<Snake />} />
+        <Route path="/odd-one-out" element={<OddOneOut />} />
         <Route path="/leaderboards" element={<Leaderboards />} />
       </Routes>
     </BrowserRouter>

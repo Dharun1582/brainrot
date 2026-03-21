@@ -16,6 +16,22 @@ export async function fetchSayNo() {
 }
 
 
+export async function fetchOddOneOutRounds() {
+  const res = await fetch(`${BASE_URL}/odd-one-out/rounds`)
+
+  if (res.status === 429) {
+    const data = await res.json()
+    throw new Error(data.error)
+  }
+
+  if (!res.ok) {
+    throw new Error('Could not fetch rounds.')
+  }
+
+  return res.json() // { rounds: [...] }
+}
+
+
 export async function fetchTypeRightSentence() {
   const res = await fetch(`${BASE_URL}/type-right/sentence`)
 

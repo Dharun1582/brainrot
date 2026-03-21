@@ -12,6 +12,7 @@ from db.base import engine
 from services.say_no.router import router as say_no_router
 from services.something_to_ponder.router import router as something_to_ponder_router
 from services.type_right.router import router as type_right_router
+from services.odd_one_out.router import router as odd_one_out_router
 from services.auth.router import router as auth_router
 from services.games.cache import load_games_cache
 from services.games.router import router as games_router
@@ -54,6 +55,7 @@ app.add_middleware(
 app.include_router(say_no_router)
 app.include_router(something_to_ponder_router)
 app.include_router(type_right_router)
+app.include_router(odd_one_out_router)
 app.include_router(auth_router)
 app.include_router(games_router)
 app.include_router(scores_router)

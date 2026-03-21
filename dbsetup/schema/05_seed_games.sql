@@ -138,6 +138,21 @@ INSERT INTO games ("name", "description", "tag", "color", "rotatedText", "scoreU
     '{}'::jsonb
   ),
   (
+    'odd-one-out',
+    'One emoji doesn''t belong. It knows. You should too.',
+    'brain',
+    '#E91E63',
+    'SPOT IT!',
+    'points',
+    '{"ranges": [
+      {"tag": "EAGLE EYE", "min": 85, "color": "#FFD93D", "msg": "Disturbingly good. Are you even human?"},
+      {"tag": "HAWK", "min": 60, "color": "#6BCB77", "msg": "Sharp. Very sharp. Show off."},
+      {"tag": "OWL", "min": 35, "color": "#74C0FC", "msg": "Solid. You have functioning eyes."},
+      {"tag": "GOLDFISH", "min": 10, "color": "#FF9F43", "msg": "You tried. The odd one judged you."},
+      {"tag": "BLIND", "min": 0, "color": "#aaa", "msg": "They were right there. All of them."}
+    ]}'::jsonb
+  ),
+  (
     'snake',
     'Classic snake. The rules haven''t changed. Neither has your fate.',
     'runner',
