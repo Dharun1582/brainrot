@@ -11,6 +11,65 @@ import { shareWithLink } from '../lib/shareScore'
 
 const FALLBACK = 'the quick brown fox jumps over the lazy dog'
 
+// ── Audio ──────────────────────────────────────────────────────────────────
+let _audioCtx = null
+function getAudioCtx() {
+  if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+  if (_audioCtx.state === 'suspended') _audioCtx.resume()
+  return _audioCtx
+}
+
+function playTick() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'square'
+    osc.frequency.setValueAtTime(900, ctx.currentTime)
+    gain.gain.setValueAtTime(0.04, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.04)
+  } catch { /* unsupported */ }
+}
+
+function playError() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(160, ctx.currentTime)
+    gain.gain.setValueAtTime(0.15, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.12)
+  } catch { /* unsupported */ }
+}
+
+function playComplete() {
+  try {
+    const ctx   = getAudioCtx()
+    const notes = [523, 659, 784, 1047] // C5 E5 G5 C6
+    notes.forEach((freq, i) => {
+      const osc  = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.connect(gain); gain.connect(ctx.destination)
+      osc.type = 'sine'
+      const t = ctx.currentTime + i * 0.09
+      osc.frequency.setValueAtTime(freq, t)
+      gain.gain.setValueAtTime(0.18, t)
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2)
+      osc.start(t); osc.stop(t + 0.2)
+    })
+  } catch { /* unsupported */ }
+}
+
+function hapticError()    { navigator.vibrate?.(35) }
+function hapticComplete() { navigator.vibrate?.([40, 20, 40, 20, 80]) }
+
 export default function TypeRight() {
   const { user, authFetch } = useAuth()
   const { submitScore } = useScoreSync({ user, authFetch })
@@ -65,9 +124,22 @@ export default function TypeRight() {
       timerRef.current = setInterval(() => setElapsed(Date.now() - now), 100)
     }
 
+    // Per-keystroke feedback (new character only, not deletion)
+    if (value.length > typed.length) {
+      const idx = value.length - 1
+      if (value[idx] === sentence[idx]) {
+        playTick()
+      } else {
+        playError()
+        hapticError()
+      }
+    }
+
     setTyped(value)
 
     if (value === sentence) {
+      playComplete()
+      hapticComplete()
       clearInterval(timerRef.current)
       const totalMs = Date.now() - startTimeRef.current
       const calcWpm = Math.max(1, Math.round((sentence.length / 5) / (totalMs / 60000)))
