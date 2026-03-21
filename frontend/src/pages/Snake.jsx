@@ -122,6 +122,7 @@ export default function Snake() {
 
   const canvasRef   = useRef(null)
   const colPlayRef  = useRef(null)
+  const colScoreRef = useRef(null)
   const gsRef       = useRef(makeInitGs())
   const phaseRef    = useRef('idle')
   const intervalRef = useRef(null)
@@ -155,6 +156,8 @@ export default function Snake() {
       phaseRef.current = 'dead'
       setPhase('dead')
       drawCanvas(canvasRef.current, gsRef.current, 'dead')
+      // Scroll so both canvas and score result are visible
+      setTimeout(() => colScoreRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100)
       const finalScore = gsRef.current.score
       fetchTagForScore('snake', finalScore)
         .then(({ tag, color, msg }) => {
@@ -211,6 +214,8 @@ export default function Snake() {
       setPhase('playing')
       drawCanvas(canvasRef.current, gs, 'playing')
       intervalRef.current = setInterval(() => tickRef.current?.(), gs.speed)
+      // Scroll col-play to top so the canvas is fully visible
+      setTimeout(() => colPlayRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
     }
   })
 
@@ -229,24 +234,24 @@ export default function Snake() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // ── Touch controls (passive:false so we can preventDefault) ─────────────────
+  // ── Touch controls — document-level so swipes work anywhere on the page ─────
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-
     function onTouchStart(e) {
-      e.preventDefault()
       touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
     }
 
+    function onTouchMove(e) {
+      // Block page scroll while game is running
+      if (phaseRef.current === 'playing') e.preventDefault()
+    }
+
     function onTouchEnd(e) {
-      e.preventDefault()
       if (!touchStart.current) return
       const dx = e.changedTouches[0].clientX - touchStart.current.x
       const dy = e.changedTouches[0].clientY - touchStart.current.y
       touchStart.current = null
 
-      // Tap = start
+      // Tap anywhere = start game
       if (Math.abs(dx) < 15 && Math.abs(dy) < 15) {
         if (phaseRef.current === 'idle') startRef.current()
         return
@@ -262,13 +267,15 @@ export default function Snake() {
       gsRef.current.nextDir = newDir
     }
 
-    canvas.addEventListener('touchstart', onTouchStart, { passive: false })
-    canvas.addEventListener('touchend',   onTouchEnd,   { passive: false })
+    document.addEventListener('touchstart', onTouchStart, { passive: true })
+    document.addEventListener('touchmove',  onTouchMove,  { passive: false })
+    document.addEventListener('touchend',   onTouchEnd,   { passive: true })
     return () => {
-      canvas.removeEventListener('touchstart', onTouchStart)
-      canvas.removeEventListener('touchend',   onTouchEnd)
+      document.removeEventListener('touchstart', onTouchStart)
+      document.removeEventListener('touchmove',  onTouchMove)
+      document.removeEventListener('touchend',   onTouchEnd)
     }
-  }, [canvasSize]) // re-bind when canvas remounts after size change
+  }, []) // runs once — reads from refs so no stale closure
 
   useEffect(() => () => clearInterval(intervalRef.current), [])
 
@@ -459,7 +466,7 @@ export default function Snake() {
           </div>
 
           {/* ── Column 2: Score ── */}
-          <div className="col-score">
+          <div className="col-score" ref={colScoreRef}>
             {phase === 'dead' && (
               <div className="score-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div className="score-number">
