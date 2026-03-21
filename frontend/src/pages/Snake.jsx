@@ -13,6 +13,49 @@ const INIT_SPEED = 150  // ms per tick
 const MIN_SPEED  = 70
 const SPEED_STEP = 10  // ms faster every 5 food
 
+// ── Audio (Web Audio API, no external files) ───────────────────────────────
+let _audioCtx = null
+function getAudioCtx() {
+  if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+  if (_audioCtx.state === 'suspended') _audioCtx.resume()
+  return _audioCtx
+}
+
+function playEat() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(520, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(1040, ctx.currentTime + 0.08)
+    gain.gain.setValueAtTime(0.18, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.12)
+  } catch { /* audio not supported */ }
+}
+
+function playDeath() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(380, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(60, ctx.currentTime + 0.45)
+    gain.gain.setValueAtTime(0.22, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.45)
+  } catch { /* audio not supported */ }
+}
+
+function hapticEat()  { navigator.vibrate?.(25) }
+function hapticDeath() { navigator.vibrate?.([90, 40, 90]) }
+
 const DIR_KEYS = {
   ArrowUp:    { x:  0, y: -1 },
   ArrowDown:  { x:  0, y:  1 },
@@ -156,6 +199,8 @@ export default function Snake() {
       phaseRef.current = 'dead'
       setPhase('dead')
       drawCanvas(canvasRef.current, gsRef.current, 'dead')
+      playDeath()
+      hapticDeath()
       // Scroll so both canvas and score result are visible
       setTimeout(() => colScoreRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100)
       const finalScore = gsRef.current.score
@@ -190,6 +235,8 @@ export default function Snake() {
       if (!ateFood) gs.snake.pop()
 
       if (ateFood) {
+        playEat()
+        hapticEat()
         gs.score += 1
         setScore(gs.score)
         gs.food = randomFood(gs.snake)
