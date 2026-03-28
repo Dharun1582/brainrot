@@ -9,6 +9,67 @@ import { fetchTagForScore } from '../api/games'
 import { fetchOddOneOutRounds } from '../api/index'
 import { shareWithLink } from '../lib/shareScore'
 
+// ── Audio ──────────────────────────────────────────────────────────────────
+let _audioCtx = null
+function getAudioCtx() {
+  if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+  if (_audioCtx.state === 'suspended') _audioCtx.resume()
+  return _audioCtx
+}
+
+function playCorrect() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(600, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1)
+    gain.gain.setValueAtTime(0.18, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.15)
+  } catch { /* unsupported */ }
+}
+
+function playWrong() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(320, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(80, ctx.currentTime + 0.35)
+    gain.gain.setValueAtTime(0.22, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.35)
+  } catch { /* unsupported */ }
+}
+
+function playTimeout() {
+  try {
+    const ctx  = getAudioCtx()
+    const osc  = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(440, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.5)
+    gain.gain.setValueAtTime(0.2, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5)
+    osc.start(ctx.currentTime)
+    osc.stop(ctx.currentTime + 0.5)
+  } catch { /* unsupported */ }
+}
+
+// ── Haptics ────────────────────────────────────────────────────────────────
+function hapticCorrect() { navigator.vibrate?.(30) }
+function hapticWrong()   { navigator.vibrate?.([60, 30, 60]) }
+function hapticTimeout() { navigator.vibrate?.([80, 40, 80, 40, 120]) }
+
 const DIFF_CONFIG = {
   1: { grid: 3, timer: 6000, label: 'Easy'   },
   2: { grid: 3, timer: 5000, label: 'Medium' },
@@ -97,6 +158,8 @@ export default function OddOneOut() {
         phaseRef.current = 'feedback'
         setPhase('feedback')
         setFeedback({ index: -1, correct: false }) // timeout — no cell selected
+        playTimeout()
+        hapticTimeout()
         setTimeout(() => endGame(), 2000)
       } else {
         setTimeLeft(remaining)
@@ -112,6 +175,8 @@ export default function OddOneOut() {
     setFeedback({ index, correct: cell.isOdd })
 
     if (cell.isOdd) {
+      playCorrect()
+      hapticCorrect()
       scoreRef.current += 1
       setScore(scoreRef.current)
       setTimeout(() => {
@@ -120,6 +185,8 @@ export default function OddOneOut() {
         launchRound(next, allRounds)
       }, 400)
     } else {
+      playWrong()
+      hapticWrong()
       setTimeout(() => endGame(), 2000)
     }
   }
